@@ -129,49 +129,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /auth/google:
-    post:
-      operationId: googleAuth
+  /auth/providers:
+    get:
+      operationId: listAuthProviders
       tags: [auth]
-      summary: Exchange a Google authorization code for a session
+      summary: Sign-in providers this server has configured
       description: |
-        The mobile app runs the authorization-code flow via expo-auth-session and
-        sends the resulting authorization code + redirect_uri here. The server
-        redeems the code (it is the confidential client holding the Google
-        client_secret), verifies the email, and find-or-creates the user. PKCE is
-        intentionally not used: the code is exchanged server-side with the secret,
-        so there is no code_verifier to thread.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GoogleRequest'
+        Each id has a browser flow outside this contract, because it is
+        redirects rather than JSON: send the user to
+        `GET /auth/oauth/{id}/start`. The server sets a state cookie, the
+        provider sends the user back to `GET /auth/oauth/{id}/callback`, and the
+        server sets the refresh cookie and redirects to `/app` (or to
+        `/login?oauth=failed|unverified`). The web client then boots the session
+        as it does after a reload.
       responses:
         '200':
-          description: session created
+          description: enabled provider ids, e.g. ["github", "google"]
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResponse'
-        '400':
-          description: malformed body
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: code rejected or email unverified
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: google oauth not configured on the server
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/AuthProviders'
   /auth/password/forgot:
     post:
       operationId: forgotPassword
@@ -1286,16 +1263,15 @@ components:
           type: string
           format: password
           minLength: 8
-    GoogleRequest:
+    AuthProviders:
       type: object
-      required: [code, redirect_uri]
+      required: [providers]
       properties:
-        code:
-          type: string
-          description: authorization code from expo-auth-session
-        redirect_uri:
-          type: string
-          description: the redirect URI the app used in the auth request
+        providers:
+          type: array
+          items:
+            type: string
+            enum: [google, github, microsoft]
     FxRate:
       type: object
       required: [base, quote, day, rate, source]

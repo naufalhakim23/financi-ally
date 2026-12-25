@@ -62,15 +62,16 @@ func main() {
 	// Auth wiring: repo → password/jwt/google primitives → service → handler.
 	repo := auth.NewRepo(pool.Pool)
 	jwtSvc := auth.NewJWTService(cfg.Auth.JWTSecret, cfg.Auth.AccessTokenTTL)
-	googleSvc := auth.NewGoogle(cfg.Google.ClientID, cfg.Google.ClientSecret)
+	oauth := auth.NewOAuth(cfg.OAuth.RedirectBase, auth.OAuthClient(cfg.OAuth.Google),
+		auth.OAuthClient(cfg.OAuth.GitHub), auth.OAuthClient(cfg.OAuth.Microsoft))
 	mailSvc := mail.New(mail.Config{APIKey: cfg.Mail.APIKey, From: cfg.Mail.From, Mock: cfg.Mail.Mock})
-	svc := auth.NewService(repo, jwtSvc, googleSvc, mailSvc, cfg.Auth.RefreshTokenTTL, cfg.Auth.BaseCurrencyDefault)
+	svc := auth.NewService(repo, jwtSvc, oauth, mailSvc, cfg.Auth.RefreshTokenTTL, cfg.Auth.BaseCurrencyDefault)
 
 	// FX wiring: repo → service.
 	fxRepo := fx.NewRepo(pool.Pool)
 	fxSvc := fx.NewService(fxRepo)
 
-	serverImpl := handler.NewServerImpl(pool, svc, fxSvc)
+	serverImpl := handler.NewServerImpl(pool, svc, fxSvc, oauth)
 
 	// Hourly jobs, idempotent, so a tick at boot plus hourly covers restarts:
 	// SBN coupons post as income on their payment date, FX and prices refresh,
@@ -141,11 +142,16 @@ func main() {
 	r.Use(handler.ClosedRegistration(cfg.Auth.RegistrationOpen))
 	// Unauthenticated endpoints that cost argon2 or send email. Ten a minute per
 	// IP is well above a person mistyping and far below a guessing script.
-	r.Use(handler.RateLimit(10, time.Minute, "/auth/login", "/auth/register", "/auth/google",
+	r.Use(handler.RateLimit(10, time.Minute, "/auth/login", "/auth/register",
 		"/auth/password/forgot", "/auth/password/reset", "/auth/email/verify", "/auth/email/resend"))
 	r.Use(handler.AuthInject(jwtSvc)) // verify + inject principal (best-effort, all routes)
-	r.Use(validator)                  // schema validation + enforce bearerAuth on protected routes
-	r.Mount("/", api.Handler(strict))
+	// OAuth is browser redirects, not JSON, so it sits beside the contract
+	// rather than in it (see /auth/providers in the spec).
+	handler.MountOAuth(r, svc, oauth, cfg.Auth.WebCookieSecure, cfg.Auth.WebCookiePath)
+	r.Group(func(r chi.Router) {
+		r.Use(validator) // schema validation + enforce bearerAuth on protected routes
+		r.Mount("/", api.Handler(strict))
+	})
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Server.Port,
@@ -155,7 +161,7 @@ func main() {
 
 	go func() {
 		slog.Info("server starting", "port", cfg.Server.Port, "env", cfg.Server.Environment,
-			"google_enabled", googleSvc.Enabled())
+			"oauth", oauth.Providers())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("failed to start server", "err", err)
 			os.Exit(1)

@@ -36,7 +36,7 @@ func newTestService(t *testing.T) (*Service, func()) {
 	}
 	repo := NewRepo(pool)
 	jwt := NewJWTService("test-secret", time.Minute)
-	svc := NewService(repo, jwt, NewGoogle("", ""), nil, time.Hour, "IDR")
+	svc := NewService(repo, jwt, nil, nil, time.Hour, "IDR")
 	return svc, func() { pool.Close() }
 }
 

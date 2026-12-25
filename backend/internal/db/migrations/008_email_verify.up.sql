@@ -7,3 +7,8 @@ UPDATE users SET email_verified_at = created_at;
 -- throttle and hashing. purpose keeps a reset code from verifying an email and back.
 ALTER TABLE password_resets
     ADD COLUMN purpose text NOT NULL DEFAULT 'reset' CHECK (purpose IN ('reset', 'verify'));
+
+-- Sign-in with GitHub and Microsoft alongside Google (auth/oauth.go).
+ALTER TABLE oauth_identities DROP CONSTRAINT oauth_identities_provider_check;
+ALTER TABLE oauth_identities ADD CONSTRAINT oauth_identities_provider_check
+    CHECK (provider IN ('google', 'apple', 'github', 'microsoft'));

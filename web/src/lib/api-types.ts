@@ -86,25 +86,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/google": {
+    "/auth/providers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * Exchange a Google authorization code for a session
-         * @description The mobile app runs the authorization-code flow via expo-auth-session and
-         *     sends the resulting authorization code + redirect_uri here. The server
-         *     redeems the code (it is the confidential client holding the Google
-         *     client_secret), verifies the email, and find-or-creates the user. PKCE is
-         *     intentionally not used: the code is exchanged server-side with the secret,
-         *     so there is no code_verifier to thread.
+         * Sign-in providers this server has configured
+         * @description Each id has a browser flow outside this contract, because it is
+         *     redirects rather than JSON: send the user to
+         *     `GET /auth/oauth/{id}/start`. The server sets a state cookie, the
+         *     provider sends the user back to `GET /auth/oauth/{id}/callback`, and the
+         *     server sets the refresh cookie and redirects to `/app` (or to
+         *     `/login?oauth=failed|unverified`). The web client then boots the session
+         *     as it does after a reload.
          */
-        post: operations["googleAuth"];
+        get: operations["listAuthProviders"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -678,11 +679,8 @@ export interface components {
             /** Format: password */
             password: string;
         };
-        GoogleRequest: {
-            /** @description authorization code from expo-auth-session */
-            code: string;
-            /** @description the redirect URI the app used in the auth request */
-            redirect_uri: string;
+        AuthProviders: {
+            providers: ("google" | "github" | "microsoft")[];
         };
         FxRate: {
             /** @example USD */
@@ -1218,53 +1216,22 @@ export interface operations {
             };
         };
     };
-    googleAuth: {
+    listAuthProviders: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GoogleRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description session created */
+            /** @description enabled provider ids, e.g. ["github", "google"] */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthResponse"];
-                };
-            };
-            /** @description malformed body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description code rejected or email unverified */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description google oauth not configured on the server */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["AuthProviders"];
                 };
             };
         };

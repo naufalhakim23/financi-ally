@@ -23,6 +23,7 @@ type ServerImpl struct {
 	db    *db.Pool
 	svc   *auth.Service
 	fxSvc *fx.Service
+	oauth *auth.OAuth
 	fin   *finance.Repo
 	hold  *holdings.Repo
 
@@ -33,8 +34,8 @@ type ServerImpl struct {
 }
 
 // NewServerImpl wires the handler with its dependencies.
-func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service) *ServerImpl {
-	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources()),
+func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service, oauth *auth.OAuth) *ServerImpl {
+	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, oauth: oauth, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources()),
 		fxCooldown: cooldown{every: 5 * time.Minute}, priceCooldown: cooldown{every: 5 * time.Minute}}
 }
 
@@ -117,22 +118,14 @@ func (s *ServerImpl) Refresh(ctx context.Context, req api.RefreshRequestObject) 
 	return api.Refresh200JSONResponse(resp), nil
 }
 
-// GoogleAuth exchanges a Google authorization code for a session.
-func (s *ServerImpl) GoogleAuth(ctx context.Context, req api.GoogleAuthRequestObject) (api.GoogleAuthResponseObject, error) {
-	sess, err := s.svc.GoogleLogin(ctx, req.Body.Code, req.Body.RedirectUri)
-	switch {
-	case errors.Is(err, auth.ErrGoogleDisabled):
-		return api.GoogleAuth503JSONResponse(api.Error{Code: "google_disabled", Message: "google oauth is not configured on the server"}), nil
-	case errors.Is(err, auth.ErrOAuthUnverifiedEmail), errors.Is(err, auth.ErrInvalidToken):
-		return api.GoogleAuth401JSONResponse(api.Error{Code: "google_rejected", Message: "google rejected the code or email is unverified"}), nil
-	case err != nil:
-		return nil, err
+// ListAuthProviders names the sign-in providers this server has configured.
+func (s *ServerImpl) ListAuthProviders(_ context.Context, _ api.ListAuthProvidersRequestObject) (api.ListAuthProvidersResponseObject, error) {
+	ids := s.oauth.Providers()
+	out := make([]api.AuthProvidersProviders, len(ids))
+	for i, id := range ids {
+		out[i] = api.AuthProvidersProviders(id)
 	}
-	resp, err := toAPIAuth(sess)
-	if err != nil {
-		return nil, err
-	}
-	return api.GoogleAuth200JSONResponse(resp), nil
+	return api.ListAuthProviders200JSONResponse{Providers: out}, nil
 }
 
 // ForgotPassword emails a reset code. Always 204: a 404 for an unregistered

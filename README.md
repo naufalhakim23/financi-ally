@@ -6,9 +6,10 @@ one user. Go (chi + oapi-codegen + pgx) backend + Vite React web client with the
 Orca look. v1 (double-entry ledger, offline mobile, shared books) is recoverable from `0bb8b41`.
 
 > Plan: `agent-memory/plans/financi-ally/v2.md`. Decision log: `docs/decision_logs/0017-v2-reset.md`.
-> Status: **V2 holdings**: accounts, transactions and transfers, plus IDX/US stocks
-> (Yahoo), crypto (CoinGecko) and manual instruments with trades, positions and P&L.
-> Net worth on Overview includes holdings. SBN (V3) and news (V4) are next.
+> Status: **V3 SBN**: accounts, transactions and transfers, plus IDX/US stocks
+> (Yahoo), crypto (CoinGecko), manual instruments and SBN bonds (face value, coupon
+> schedule) with trades, positions and P&L. Net worth on Overview includes holdings.
+> News (V4) is next.
 
 ## Repo map
 
@@ -141,7 +142,7 @@ once, run `make generate-contract`, both sides update.
 - **V0** ✅ scaffold: v1 ledger/sync/books/budgets/recurring/mobile removed, fresh baseline migration, Orca shell
 - **V1** ✅ money: accounts, categories, signed transactions, transfers, net worth (cash + FX)
 - **V2** ✅ holdings: instruments, trades, positions, Yahoo + CoinGecko + manual prices
-- **V3** SBN: face-value valuation, coupon schedule
+- **V3** ✅ SBN: bonds valued at face value (or a price you set), coupon schedule
 - **V4** news: Google News RSS per held instrument
 - **V5** deploy: open signup, email verification, rate limits, nightly backups
 

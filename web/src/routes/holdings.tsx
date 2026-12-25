@@ -1,4 +1,5 @@
 import { convert } from "@financially/domain/fx";
+import { couponSchedule } from "@financially/domain/sbn";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
@@ -14,6 +15,7 @@ import { useAuth } from "@/lib/auth";
 import {
   errorMessage,
   holdingValue,
+  ownPriced,
   today,
   useAccounts,
   useHoldings,
@@ -29,6 +31,38 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "sho
 
 function pnl(h: Holding): number | null {
   return h.value_minor !== undefined && h.cost_minor > 0 ? (h.value_minor - h.cost_minor) / h.cost_minor : null;
+}
+
+const FREQ = { 1: "yearly", 2: "twice a year", 4: "quarterly", 12: "monthly" } as const;
+
+/** Bond terms and the next coupons on the face value held (gross, before the final tax on coupons). */
+function Coupons({ h }: { h: Holding }) {
+  const { coupon_rate: rate, maturity, coupon_freq: freq } = h.instrument;
+  if (!rate || !maturity || !freq) return null;
+  const face = Math.round(Number(h.qty));
+  const coupons = couponSchedule(maturity, freq, Number(rate), face, today(), 6);
+  return (
+    <div className="border-outline space-y-2 border-b px-3 py-2">
+      <p className="text-caption text-dim">
+        {rate}% a year, paid {FREQ[freq]}, matures {maturity}. Valued at face value unless you set a price.
+      </p>
+      {coupons.length === 0 ? (
+        <p className="text-caption text-warning-strong">Matured. Record a sell at 1 when the principal arrives.</p>
+      ) : (
+        <>
+          <p className="text-caption text-faint">Next coupons (gross)</p>
+          <ul className="space-y-1">
+            {coupons.map((c) => (
+              <li key={c.date} className="flex justify-between">
+                <span className="text-caption text-dim font-mono">{c.date}</span>
+                <Amount currency="IDR" minor={c.amountMinor} size="sm" />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
 }
 
 /** The selected holding's trades, plus a price form for manual instruments. News lands here in V4. */
@@ -50,7 +84,9 @@ function Detail({ h }: { h: Holding }) {
         </p>
       </header>
 
-      {h.instrument.exchange === "MANUAL" ? (
+      {h.instrument.exchange === "SBN" ? <Coupons h={h} /> : null}
+
+      {ownPriced(h.instrument.exchange) ? (
         <form
           className="border-outline flex items-center gap-2 border-b px-3 py-2"
           onSubmit={(e) => {
@@ -63,7 +99,7 @@ function Detail({ h }: { h: Holding }) {
             value={close}
             onChange={(e) => setClose(e.target.value)}
             inputMode="decimal"
-            placeholder={`Today's price (${h.instrument.currency})`}
+            placeholder={h.instrument.exchange === "SBN" ? "Price per 1 IDR, e.g. 1.015" : `Today's price (${h.instrument.currency})`}
             aria-label="Today's price"
             className="h-8 font-mono"
           />
@@ -142,7 +178,7 @@ export function HoldingsRoute() {
       ) : holdings.isError ? (
         <ErrorState message={errorMessage(holdings.error)} onRetry={() => void holdings.refetch()} />
       ) : list.length === 0 ? (
-        <Empty>No holdings yet. Press N to record your first buy: an IDX or US stock, crypto, or anything you price yourself.</Empty>
+        <Empty>No holdings yet. Press N to record your first buy: an IDX or US stock, crypto, an SBN bond, or anything you price yourself.</Empty>
       ) : (
         <div className="border-outline bg-surface grid min-h-[60vh] overflow-hidden rounded-lg border lg:grid-cols-[1fr_22rem]">
           <div className="overflow-x-auto lg:border-outline lg:border-r">

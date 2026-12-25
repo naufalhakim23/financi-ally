@@ -177,4 +177,31 @@ func TestHoldingsAndIsolation(t *testing.T) {
 
 	_, err = r.CreateTrade(ctx, alice, api.TradeCreate{AccountId: aliceAcct, InstrumentId: b.Id, Date: day, Side: api.Buy, Qty: "0", Price: "1"})
 	wantErr(err, ErrInvalid)
+
+	// SBN: private like MANUAL, valued at face value, bond fields round-trip.
+	_, err = r.CreateInstrument(ctx, alice, api.InstrumentCreate{Exchange: api.SBN, Symbol: "ORI025"})
+	wantErr(err, ErrInvalid) // coupon, maturity and frequency are required
+	freq := api.InstrumentCreateCouponFreqN12
+	maturity := openapi_types.Date{Time: time.Date(2027, 2, 15, 0, 0, 0, 0, time.UTC)}
+	ori, err := r.CreateInstrument(ctx, alice, api.InstrumentCreate{Exchange: api.SBN, Symbol: "ori025", CouponRate: str("6.25"), Maturity: &maturity, CouponFreq: &freq})
+	must(err)
+	if ori.Name != "ORI025" || ori.Currency != "IDR" || *ori.CouponRate != "6.25" || *ori.CouponFreq != 12 || !ori.Maturity.Time.Equal(maturity.Time) {
+		t.Fatalf("ori = %+v", ori)
+	}
+	_, err = r.CreateTrade(ctx, alice, api.TradeCreate{AccountId: aliceAcct, InstrumentId: ori.Id, Date: day, Side: api.Buy, Qty: "5000000", Price: "1"})
+	must(err)
+	hs, _ = r.ListHoldings(ctx, alice)
+	var bond *api.Holding
+	for i := range hs {
+		if hs[i].Instrument.Id == ori.Id {
+			bond = &hs[i]
+		}
+	}
+	if bond == nil || *bond.ValueMinor != 5000000 || bond.Instrument.CouponRate == nil {
+		t.Fatalf("bond holding = %+v", bond)
+	}
+	_, err = r.CreateTrade(ctx, bob, api.TradeCreate{AccountId: bobAcct, InstrumentId: ori.Id, Date: day, Side: api.Buy, Qty: "1", Price: "1"})
+	wantErr(err, ErrNotFound)
+	_, err = r.SetPrice(ctx, alice, ori.Id, api.PriceCreate{Date: day, Close: "1.015"})
+	must(err) // the owner can mark an FR-style bond to market
 }

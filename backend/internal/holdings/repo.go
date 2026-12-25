@@ -57,17 +57,37 @@ func pgErr(err error) error {
 // --- instruments ------------------------------------------------------------
 
 // visible: public instruments plus the caller's own manual ones. $1 is the user.
-const instrumentSelect = `SELECT id, exchange, symbol, name, currency FROM instruments
-	WHERE (owner_user_id IS NULL OR owner_user_id = $1)`
+const instrumentCols = `i.id, i.exchange, i.symbol, i.name, i.currency, i.coupon_rate::text, i.maturity, i.coupon_freq`
+
+const instrumentSelect = `SELECT ` + instrumentCols + ` FROM instruments i
+	WHERE (i.owner_user_id IS NULL OR i.owner_user_id = $1)`
+
+// instrumentDest returns scan targets for instrumentCols plus a func that
+// copies the nullable bond fields into in once the scan is done.
+func instrumentDest(in *api.Instrument) ([]any, func()) {
+	var maturity *time.Time
+	var freq *int16
+	return []any{&in.Id, &in.Exchange, &in.Symbol, &in.Name, &in.Currency, &in.CouponRate, &maturity, &freq}, func() {
+		if maturity != nil {
+			in.Maturity = &openapi_types.Date{Time: *maturity}
+		}
+		if freq != nil {
+			f := api.InstrumentCouponFreq(*freq)
+			in.CouponFreq = &f
+		}
+	}
+}
 
 func scanInstrument(row pgx.Row) (api.Instrument, error) {
 	var in api.Instrument
-	err := row.Scan(&in.Id, &in.Exchange, &in.Symbol, &in.Name, &in.Currency)
+	dest, done := instrumentDest(&in)
+	err := row.Scan(dest...)
+	done()
 	return in, err
 }
 
 func (r *Repo) ListInstruments(ctx context.Context, userID string) ([]api.Instrument, error) {
-	rows, err := r.db.Query(ctx, instrumentSelect+` ORDER BY exchange, symbol`, userID)
+	rows, err := r.db.Query(ctx, instrumentSelect+` ORDER BY i.exchange, i.symbol`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list instruments: %w", err)
 	}
@@ -85,13 +105,16 @@ func (r *Repo) CreateInstrument(ctx context.Context, userID string, in api.Instr
 			return api.Instrument{}, ErrInvalid
 		}
 		out, err := scanInstrument(r.db.QueryRow(ctx, `
-			INSERT INTO instruments (exchange, symbol, name, currency, owner_user_id)
-			VALUES ('MANUAL', $2, $3, $4, $1) RETURNING id, exchange, symbol, name, currency`,
+			INSERT INTO instruments AS i (exchange, symbol, name, currency, owner_user_id)
+			VALUES ('MANUAL', $2, $3, $4, $1) RETURNING `+instrumentCols,
 			userID, sym, strings.TrimSpace(name), cur))
 		return out, pgErr(err)
 	}
+	if in.Exchange == api.SBN {
+		return r.createBond(ctx, userID, sym, in)
+	}
 
-	existing, err := scanInstrument(r.db.QueryRow(ctx, instrumentSelect+` AND owner_user_id IS NULL AND exchange = $2 AND symbol = $3`, userID, in.Exchange, sym))
+	existing, err := scanInstrument(r.db.QueryRow(ctx, instrumentSelect+` AND i.owner_user_id IS NULL AND i.exchange = $2 AND i.symbol = $3`, userID, in.Exchange, sym))
 	if err == nil {
 		return existing, nil
 	}
@@ -113,11 +136,37 @@ func (r *Repo) CreateInstrument(ctx context.Context, userID string, in api.Instr
 			in.Exchange, sym, q.Name, q.Currency, q.SourceSymbol); err != nil {
 			return pgErr(err)
 		}
-		out, err = scanInstrument(tx.QueryRow(ctx, instrumentSelect+` AND owner_user_id IS NULL AND exchange = $2 AND symbol = $3`, userID, in.Exchange, sym))
+		out, err = scanInstrument(tx.QueryRow(ctx, instrumentSelect+` AND i.owner_user_id IS NULL AND i.exchange = $2 AND i.symbol = $3`, userID, in.Exchange, sym))
 		if err != nil {
 			return err
 		}
 		return upsertPrice(ctx, tx, out.Id, q.Day, q.Close, string(in.Exchange))
+	})
+	return out, err
+}
+
+// createBond adds one of the caller's SBN series. Retail SBN is usually held
+// to maturity and redeemed at face value, so its first price is 1 (per IDR of
+// face value); the owner can set a market price later, e.g. for FR series.
+func (r *Repo) createBond(ctx context.Context, userID, sym string, in api.InstrumentCreate) (api.Instrument, error) {
+	name := strings.TrimSpace(deref(in.Name))
+	if name == "" {
+		name = sym
+	}
+	if in.CouponRate == nil || !decimal(*in.CouponRate) || in.Maturity == nil || in.CouponFreq == nil {
+		return api.Instrument{}, ErrInvalid
+	}
+	var out api.Instrument
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var err error
+		out, err = scanInstrument(tx.QueryRow(ctx, `
+			INSERT INTO instruments AS i (exchange, symbol, name, currency, owner_user_id, coupon_rate, maturity, coupon_freq)
+			VALUES ('SBN', $2, $3, 'IDR', $1, $4, $5, $6) RETURNING `+instrumentCols,
+			userID, sym, name, *in.CouponRate, in.Maturity.Time, int16(*in.CouponFreq)))
+		if err != nil {
+			return pgErr(err)
+		}
+		return upsertPrice(ctx, tx, out.Id, today(), "1", "face")
 	})
 	return out, err
 }
@@ -328,7 +377,7 @@ func (r *Repo) guarded(ctx context.Context, userID string, instrumentID uuid.UUI
 // the base currency with the FX table it already has.
 func (r *Repo) ListHoldings(ctx context.Context, userID string) ([]api.Holding, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT i.id, i.exchange, i.symbol, i.name, i.currency,
+		SELECT `+instrumentCols+`,
 		       p.qty::text, p.bought_qty::text, p.bought_cost::text, p.buy_fee_minor,
 		       px.close::text, px.date
 		FROM positions p
@@ -346,10 +395,11 @@ func (r *Repo) ListHoldings(ctx context.Context, userID string) ([]api.Holding, 
 		var closePx *string
 		var day *time.Time
 		in := &h.Instrument
-		if err := row.Scan(&in.Id, &in.Exchange, &in.Symbol, &in.Name, &in.Currency,
-			&h.Qty, &boughtQty, &boughtCost, &feeMinor, &closePx, &day); err != nil {
+		dest, done := instrumentDest(in)
+		if err := row.Scan(append(dest, &h.Qty, &boughtQty, &boughtCost, &feeMinor, &closePx, &day)...); err != nil {
 			return h, err
 		}
+		done()
 		qty, avg := rat(h.Qty), avgCost(in.Currency, boughtQty, boughtCost, feeMinor)
 		h.AvgCost = avg.FloatString(money.Scale(in.Currency) + 4)
 		h.CostMinor = toMinor(in.Currency, new(big.Rat).Mul(qty, avg))

@@ -40,12 +40,14 @@ export function RegisterRoute() {
     setBusy(true);
     try {
       await signUp(email.trim(), password, currency.trim().toUpperCase() || undefined);
-      navigate("/app", { replace: true });
+      navigate("/verify-email", { replace: true });
     } catch (err) {
       setFailure(
         err instanceof HTTPError && err.status === 409
           ? "That email is already registered. Try signing in."
-          : "Couldn't create your account. Check your connection and try again.",
+          : err instanceof HTTPError && err.status === 429
+            ? "Too many attempts. Wait a minute and try again."
+            : "Couldn't create your account. Check your connection and try again.",
       );
     } finally {
       setBusy(false);

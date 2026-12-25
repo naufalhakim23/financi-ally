@@ -25,11 +25,17 @@ type ServerImpl struct {
 	fxSvc *fx.Service
 	fin   *finance.Repo
 	hold  *holdings.Repo
+
+	// Manual refreshes hit free upstreams (Frankfurter, Yahoo, CoinGecko) on
+	// behalf of every user, so they share one per-server cooldown; the hourly
+	// job in main keeps data current regardless.
+	fxCooldown, priceCooldown cooldown
 }
 
 // NewServerImpl wires the handler with its dependencies.
 func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service) *ServerImpl {
-	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources())}
+	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources()),
+		fxCooldown: cooldown{every: 5 * time.Minute}, priceCooldown: cooldown{every: 5 * time.Minute}}
 }
 
 // Compile-time interface satisfaction; breaks at build if the generated
@@ -161,6 +167,33 @@ func (s *ServerImpl) ResetPassword(ctx context.Context, req api.ResetPasswordReq
 	return api.ResetPassword200JSONResponse(resp), nil
 }
 
+// VerifyEmail redeems the sign-up code for the signed-in user.
+func (s *ServerImpl) VerifyEmail(ctx context.Context, req api.VerifyEmailRequestObject) (api.VerifyEmailResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch err := s.svc.VerifyEmail(ctx, uid, req.Body.Code); {
+	case errors.Is(err, auth.ErrInvalidResetCode):
+		return api.VerifyEmail400JSONResponse(api.Error{Code: "invalid_code", Message: "that code is wrong, expired, or already used"}), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.VerifyEmail204Response{}, nil
+}
+
+// ResendVerification emails a fresh sign-up code.
+func (s *ServerImpl) ResendVerification(ctx context.Context, _ api.ResendVerificationRequestObject) (api.ResendVerificationResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.svc.ResendVerification(ctx, uid); err != nil {
+		return nil, err
+	}
+	return api.ResendVerification204Response{}, nil
+}
+
 // GetMe returns the authenticated user. The middleware guarantees a principal
 // is present; a missing user row (deleted mid-session) still maps to 401.
 func (s *ServerImpl) GetMe(ctx context.Context, _ api.GetMeRequestObject) (api.GetMeResponseObject, error) {
@@ -204,10 +237,11 @@ func toAPIUser(u *auth.User) (api.User, error) {
 		return api.User{}, err
 	}
 	return api.User{
-		Id:           id,
-		Email:        openapi_types.Email(u.Email),
-		BaseCurrency: u.BaseCurrency,
-		CreatedAt:    u.CreatedAt,
+		Id:            id,
+		Email:         openapi_types.Email(u.Email),
+		EmailVerified: u.EmailVerified,
+		BaseCurrency:  u.BaseCurrency,
+		CreatedAt:     u.CreatedAt,
 	}, nil
 }
 
@@ -281,6 +315,9 @@ func (s *ServerImpl) RefreshFxRates(ctx context.Context, _ api.RefreshFxRatesReq
 		return api.RefreshFxRates401JSONResponse(api.Error{Code: "unauthenticated", Message: "missing or invalid token"}), nil
 	}
 	_ = p
+	if !s.fxCooldown.take() {
+		return api.RefreshFxRates429JSONResponse(api.Error{Code: "rate_limited", Message: "rates were refreshed in the last 5 minutes"}), nil
+	}
 	if err := s.fxSvc.RefreshDaily(ctx, []string{"EUR", "USD", "IDR"}); err != nil {
 		return nil, err
 	}

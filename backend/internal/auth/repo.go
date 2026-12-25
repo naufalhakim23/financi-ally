@@ -30,17 +30,17 @@ type Repo struct {
 func NewRepo(pool *pgxpool.Pool) *Repo { return &Repo{db: pool} }
 
 const (
-	colUser = "id, email, password_hash, base_currency, created_at"
+	colUser = "id, email, password_hash, base_currency, email_verified_at IS NOT NULL, created_at"
 	// colUserQualified is colUser with every column table-aliased to `u.`. Use in
 	// joins where the other table shares a column name (oauth_identities also has
 	// created_at) — a bare `u.`+colUser concatenation only qualifies the first
 	// column and Postgres rejects the rest as ambiguous.
-	colUserQualified = "u.id, u.email, u.password_hash, u.base_currency, u.created_at"
+	colUserQualified = "u.id, u.email, u.password_hash, u.base_currency, u.email_verified_at IS NOT NULL, u.created_at"
 )
 
 func scanUser(row pgx.Row) (*User, error) {
 	u := &User{}
-	if err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.BaseCurrency, &u.CreatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.BaseCurrency, &u.EmailVerified, &u.CreatedAt); err != nil {
 		return nil, err
 	}
 	return u, nil
@@ -212,7 +212,7 @@ func (r *Repo) tryFindOrCreateOAuth(ctx context.Context, provider, providerUID, 
 		if errors.Is(err, pgx.ErrNoRows) {
 			// 3. No existing user; create an OAuth-only one (no password).
 			u, err = scanUser(tx.QueryRow(ctx, `
-				INSERT INTO users (email, password_hash) VALUES ($1, NULL)
+				INSERT INTO users (email, password_hash, email_verified_at) VALUES ($1, NULL, now())
 				RETURNING `+colUser, email))
 			if err != nil {
 				if isUniqueViolation(err) {
@@ -223,6 +223,19 @@ func (r *Repo) tryFindOrCreateOAuth(ctx context.Context, provider, providerUID, 
 		} else {
 			return nil, false, fmt.Errorf("lookup user by email for oauth: %w", err)
 		}
+	}
+
+	// 3b. Linking to an unverified password account: whoever set that password
+	// never proved the mailbox, and Google just did. Drop their password and
+	// sessions, or a squatter who registered the address first keeps access.
+	if !u.EmailVerified {
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = NULL, email_verified_at = now() WHERE id = $1`, u.ID); err != nil {
+			return nil, false, fmt.Errorf("claim unverified user: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, u.ID); err != nil {
+			return nil, false, fmt.Errorf("revoke squatter sessions: %w", err)
+		}
+		u.PasswordHash, u.EmailVerified = nil, true
 	}
 
 	// 4. Link the identity to whichever user we resolved.

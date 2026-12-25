@@ -18,6 +18,8 @@ type AuthState = {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, baseCurrency?: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Redeem the sign-up code, then swap in a token that says verified. */
+  verifyEmail: (code: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -79,9 +81,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const verifyEmail = useCallback(async (code: string) => {
+    await authedApi.verifyEmail(code);
+    await refreshAccessToken();
+    setUser(await authedApi.me());
+  }, []);
+
   const value = useMemo<AuthState>(
-    () => ({ user, loading, signIn, signUp, signOut }),
-    [user, loading, signIn, signUp, signOut],
+    () => ({ user, loading, signIn, signUp, signOut, verifyEmail }),
+    [user, loading, signIn, signUp, signOut, verifyEmail],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

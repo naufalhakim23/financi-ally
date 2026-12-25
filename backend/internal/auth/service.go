@@ -96,6 +96,9 @@ func (s *Service) Register(ctx context.Context, email, password, baseCurrency st
 	if err != nil {
 		return nil, err // ErrEmailExists surfaces as-is
 	}
+	if err := s.sendCode(ctx, user, purposeVerify); err != nil {
+		return nil, err
+	}
 	return s.issueSession(ctx, user)
 }
 
@@ -142,7 +145,7 @@ func (s *Service) Refresh(ctx context.Context, rawToken string) (*Session, error
 	if err != nil {
 		return nil, err
 	}
-	access, _, err := s.jwt.Issue(user.ID, user.Email)
+	access, _, err := s.jwt.Issue(user.ID, user.Email, user.EmailVerified)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +183,7 @@ func (s *Service) GoogleLogin(ctx context.Context, code, redirectURI string) (*S
 // issueSession mints an access JWT and a fresh refresh token, persists the
 // refresh hash, and returns the full session. Shared by every login path.
 func (s *Service) issueSession(ctx context.Context, user *User) (*Session, error) {
-	access, _, err := s.jwt.Issue(user.ID, user.Email)
+	access, _, err := s.jwt.Issue(user.ID, user.Email, user.EmailVerified)
 	if err != nil {
 		return nil, err
 	}

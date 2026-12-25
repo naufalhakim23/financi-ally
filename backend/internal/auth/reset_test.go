@@ -61,6 +61,10 @@ func TestPasswordReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
+	signupCode := sender.code(t)
+	if _, err := svc.ResetPassword(ctx, "reset@example.com", signupCode, "new-password-1"); !errors.Is(err, ErrInvalidResetCode) {
+		t.Fatalf("a sign-up code must not reset a password, got %v", err)
+	}
 
 	// Unknown address: no error, and nothing sent.
 	if err := svc.RequestPasswordReset(ctx, "nobody@example.com"); err != nil {
@@ -119,6 +123,7 @@ func TestPasswordResetAttemptCeiling(t *testing.T) {
 	if _, err := svc.Register(ctx, "brute@example.com", "original-password", "IDR"); err != nil {
 		t.Fatalf("register: %v", err)
 	}
+	sender.code(t) // the sign-up verification email
 	if err := svc.RequestPasswordReset(ctx, "brute@example.com"); err != nil {
 		t.Fatalf("forgot: %v", err)
 	}
@@ -135,5 +140,76 @@ func TestPasswordResetAttemptCeiling(t *testing.T) {
 	}
 	if _, err := svc.ResetPassword(ctx, "brute@example.com", code, "new-password-1"); !errors.Is(err, ErrInvalidResetCode) {
 		t.Fatalf("the request should be burned after %d wrong guesses, got %v", resetMaxAttempts, err)
+	}
+}
+
+// Sign-up sends a code; until it is redeemed the account and its token say
+// unverified, and a reset code can't stand in for it.
+func TestEmailVerification(t *testing.T) {
+	svc, cleanup := newTestService(t)
+	defer cleanup()
+	sender := newCaptureSender()
+	svc.mail = sender
+	ctx := context.Background()
+
+	sess, err := svc.Register(ctx, "verify@example.com", "original-password", "IDR")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	code := sender.code(t)
+	if sess.User.EmailVerified {
+		t.Fatal("a fresh sign-up is already verified")
+	}
+	if c, _ := svc.jwt.Verify(sess.AccessToken); c.EmailVerified {
+		t.Fatal("a fresh sign-up's token claims a verified email")
+	}
+
+	if err := svc.RequestPasswordReset(ctx, "verify@example.com"); err != nil {
+		t.Fatalf("forgot: %v", err)
+	}
+	if err := svc.VerifyEmail(ctx, sess.User.ID, sender.code(t)); !errors.Is(err, ErrInvalidResetCode) {
+		t.Fatalf("a reset code must not verify an email, got %v", err)
+	}
+	if err := svc.VerifyEmail(ctx, sess.User.ID, code); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	fresh, err := svc.Refresh(ctx, sess.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if c, _ := svc.jwt.Verify(fresh.AccessToken); !fresh.User.EmailVerified || !c.EmailVerified {
+		t.Fatal("after verifying, the refreshed session is still unverified")
+	}
+	// Verified accounts get no more codes.
+	if err := svc.ResendVerification(ctx, sess.User.ID); err != nil {
+		t.Fatalf("resend: %v", err)
+	}
+	sender.quiet(t, "the address is already verified")
+}
+
+// Someone who registers an address they don't own must lose it when the real
+// owner signs in with Google: password and sessions go, the account is verified.
+func TestGoogleClaimsUnverifiedAccount(t *testing.T) {
+	svc, cleanup := newTestService(t)
+	defer cleanup()
+	svc.mail = newCaptureSender()
+	ctx := context.Background()
+
+	squat, err := svc.Register(ctx, "owner@example.com", "squatter-password", "IDR")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	u, err := svc.repo.FindOrCreateOAuth(ctx, "google", "google-uid-1", "owner@example.com")
+	if err != nil {
+		t.Fatalf("oauth: %v", err)
+	}
+	if u.ID != squat.User.ID || !u.EmailVerified || u.PasswordHash != nil {
+		t.Fatalf("google link should claim the account: %+v", u)
+	}
+	if _, err := svc.Login(ctx, "owner@example.com", "squatter-password"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal("the squatter's password still works")
+	}
+	if _, err := svc.Refresh(ctx, squat.RefreshToken); err == nil {
+		t.Fatal("the squatter's session survived")
 	}
 }

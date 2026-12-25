@@ -15,11 +15,23 @@ CORS preflights and CSRF tokens both come back.
 
 ## Prerequisites
 
-- A box with Docker Engine and the compose plugin.
-- A DNS A record pointing your hostname at it, **before first boot**: Caddy
-  provisions TLS over the ACME HTTP challenge, which arrives on port 80.
-- Ports 80 and 443 open. Nothing else needs to be: Postgres and the API publish
-  no ports and are reachable only over the compose network.
+Get these before the first deploy:
+
+- [ ] **A VPS** with Docker Engine and the compose plugin (or Kiri, which
+      speaks the same commands). 1 vCPU and 1–2 GB RAM is enough.
+- [ ] **A domain**, with a DNS A record pointing your hostname at the VPS,
+      **before first boot**: Caddy provisions TLS over the ACME HTTP challenge,
+      which arrives on port 80.
+- [ ] **Ports 80 and 443 open.** Nothing else needs to be: Postgres and the API
+      publish no ports and are reachable only over the compose network.
+- [ ] **A Resend account** with your domain verified (the DNS records Resend
+      gives you), and an API key for `RESEND_API_KEY`. `MAIL_FROM` must use that
+      domain. Without it new users never get their sign-up code, so don't set
+      `REGISTRATION_OPEN=true` until this is done.
+- [ ] **A backup bucket** on Cloudflare R2 or Backblaze B2 (both have free
+      tiers), plus `rclone` on the VPS configured with it. The remote name goes
+      in `BACKUP_REMOTE`; see [Backups](#backups).
+- [ ] *Optional:* Google OAuth client id and secret, if you want Google sign-in.
 
 ## First deploy
 
@@ -50,18 +62,25 @@ curl https://<your-host>/api/healthz    # {"status":"ok","db":"up"}
 
 ## Creating accounts
 
-Registration ships closed (`REGISTRATION_OPEN=false`), because an open
-`/auth/register` on a public host accepts strangers. To create yours:
+Registration ships closed (`REGISTRATION_OPEN=false`). With it closed, flip it
+on just long enough to register yourself:
 
 ```sh
 sed -i 's/REGISTRATION_OPEN=false/REGISTRATION_OPEN=true/' .env.prod
 docker compose -f docker/compose.prod.yml --env-file .env.prod up -d api
-# register from the app or the web client, then close it again
+# register from the web client, then close it again
 sed -i 's/REGISTRATION_OPEN=true/REGISTRATION_OPEN=false/' .env.prod
 docker compose -f docker/compose.prod.yml --env-file .env.prod up -d api
 ```
 
 Login and refresh are never gated, so closing it locks nobody out.
+
+Leaving it open is safe enough for strangers: a new account must confirm its
+email with a 6-digit code before it can reach anything outside `/auth`, the
+auth endpoints allow 10 POSTs a minute per IP, and manual FX/price refreshes
+share a 5-minute cooldown (an hourly job refreshes them anyway). That needs a
+real `RESEND_API_KEY` and a verified sending domain; with `MAIL_MOCK=true`
+codes only reach the server log.
 
 ## Updating
 
@@ -76,14 +95,24 @@ holding real entries.
 
 ## Backups
 
-Nothing automated ships. Until it does, this is the whole job:
+`docker/backup.sh` dumps Postgres to `./backups` (custom format, 14 days kept)
+and, when `BACKUP_REMOTE` is set in `.env.prod`, copies each dump off the box
+with rclone. Install rclone, `rclone config` a remote (Cloudflare R2 and
+Backblaze B2 both have free tiers), then:
+
+```sh
+crontab -e
+15 3 * * * cd /srv/financi-ally && docker/backup.sh >> backups/backup.log 2>&1
+```
+
+Restore into a running stack (this replaces what is there):
 
 ```sh
 docker compose -f docker/compose.prod.yml --env-file .env.prod \
-  exec -T postgres pg_dump -U financially financially | gzip > fa-$(date +%F).sql.gz
+  exec -T postgres pg_restore -U financially -d financially --clean --if-exists < backups/fa-YYYY-MM-DD-HHMM.dump
 ```
 
-Put it in cron before the ledger holds anything you would miss.
+Do one restore before you rely on it; an untested backup is a guess.
 
 ## The Android build
 

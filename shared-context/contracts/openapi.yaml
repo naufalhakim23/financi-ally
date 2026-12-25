@@ -234,6 +234,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /auth/email/verify:
+    post:
+      operationId: verifyEmail
+      tags: [auth]
+      summary: Confirm the email address with the code sent at sign-up
+      description: |
+        Until this succeeds, every route outside /auth answers 403
+        `email_unverified`. The access token carries the flag, so call
+        /auth/refresh afterwards to get one that is marked verified.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        '204':
+          description: email verified
+        '400':
+          description: code wrong, expired, already used, or too many attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/email/resend:
+    post:
+      operationId: resendVerification
+      tags: [auth]
+      summary: Email a fresh verification code
+      description: At most one per minute; a faster repeat is accepted and ignored.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: a code is on its way, unless already verified
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/me:
     get:
       operationId: getMe
@@ -322,6 +371,12 @@ paths:
                 $ref: '#/components/schemas/FxRefreshResult'
         '401':
           description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: refreshed less than 5 minutes ago; the hourly job keeps prices current
           content:
             application/json:
               schema:
@@ -1100,6 +1155,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: refreshed less than 5 minutes ago; the hourly job keeps prices current
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1134,8 +1195,10 @@ components:
           example: invalid credentials
     User:
       type: object
-      required: [id, email, base_currency, created_at]
+      required: [id, email, email_verified, base_currency, created_at]
       properties:
+        email_verified:
+          type: boolean
         id:
           type: string
           format: uuid
@@ -1149,6 +1212,13 @@ components:
         created_at:
           type: string
           format: date-time
+    VerifyEmailRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
     AuthResponse:
       type: object
       required: [access_token, refresh_token, user]

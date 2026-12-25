@@ -97,6 +97,7 @@ export function AppLayout() {
     const from = location.pathname + location.search + location.hash;
     return <Navigate to="/login" replace state={{ from }} />;
   }
+  if (!user.email_verified) return <Navigate to="/verify-email" replace />;
 
   return (
     <div className="bg-background flex min-h-dvh">

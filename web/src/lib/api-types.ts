@@ -159,6 +159,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the email address with the code sent at sign-up
+         * @description Until this succeeds, every route outside /auth answers 403
+         *     `email_unverified`. The access token carries the flag, so call
+         *     /auth/refresh afterwards to get one that is marked verified.
+         */
+        post: operations["verifyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/email/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email a fresh verification code
+         * @description At most one per minute; a faster repeat is accepted and ignored.
+         */
+        post: operations["resendVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -580,6 +622,7 @@ export interface components {
             message: string;
         };
         User: {
+            email_verified: boolean;
             /** Format: uuid */
             id: string;
             /** Format: email */
@@ -591,6 +634,9 @@ export interface components {
             base_currency: string;
             /** Format: date-time */
             created_at: string;
+        };
+        VerifyEmailRequest: {
+            code: string;
         };
         AuthResponse: {
             /** @description short-lived HS256 JWT; send as `Authorization: Bearer <token>` */
@@ -1296,6 +1342,73 @@ export interface operations {
             };
         };
     };
+    verifyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description email verified */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code wrong, expired, already used, or too many attempts */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resendVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description a code is on its way, unless already verified */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -1405,6 +1518,15 @@ export interface operations {
             };
             /** @description missing or invalid token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description refreshed less than 5 minutes ago; the hourly job keeps prices current */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2385,6 +2507,15 @@ export interface operations {
             };
             /** @description missing or invalid token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description refreshed less than 5 minutes ago; the hourly job keeps prices current */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

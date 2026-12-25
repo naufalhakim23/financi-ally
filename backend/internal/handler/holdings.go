@@ -58,9 +58,12 @@ func (s *ServerImpl) SetPrice(ctx context.Context, req api.SetPriceRequestObject
 	return api.SetPrice200JSONResponse(p), nil
 }
 
-// ponytail: like /fx/rates/refresh, any signed-in user may trigger it; it
-// only refetches public prices. Needs a cron token before V5 opens signup.
+// RefreshPrices refetches public prices; any signed-in user may ask, at most
+// once per cooldown across the server.
 func (s *ServerImpl) RefreshPrices(ctx context.Context, _ api.RefreshPricesRequestObject) (api.RefreshPricesResponseObject, error) {
+	if !s.priceCooldown.take() {
+		return api.RefreshPrices429JSONResponse(api.Error{Code: "rate_limited", Message: "prices were refreshed in the last 5 minutes"}), nil
+	}
 	n, failed, err := s.hold.RefreshPrices(ctx)
 	if err != nil {
 		return nil, err

@@ -7,7 +7,7 @@ import (
 
 func TestJWTRoundtrip(t *testing.T) {
 	j := NewJWTService("test-secret", time.Minute)
-	tok, _, err := j.Issue("uid-1", "a@b.com")
+	tok, _, err := j.Issue("uid-1", "a@b.com", true)
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestJWTRejectsBad(t *testing.T) {
 	}
 	// A token signed with a different secret must not verify.
 	other := NewJWTService("other-secret", time.Minute)
-	tok, _, _ := j.Issue("u", "e")
+	tok, _, _ := j.Issue("u", "e", false)
 	if _, err := other.Verify(tok); err == nil {
 		t.Fatal("expected error verifying token signed by another secret")
 	}
@@ -36,7 +36,7 @@ func TestJWTRejectsBad(t *testing.T) {
 func TestJWTExpired(t *testing.T) {
 	// Negative TTL mints a token already in the past; verifies as expired.
 	j := NewJWTService("s", -time.Minute)
-	tok, _, _ := j.Issue("u", "e")
+	tok, _, _ := j.Issue("u", "e", false)
 	if _, err := j.Verify(tok); err != ErrExpiredToken {
 		t.Fatalf("expected ErrExpiredToken, got %v", err)
 	}

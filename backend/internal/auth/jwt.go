@@ -19,6 +19,8 @@ var (
 type JWTClaims struct {
 	UserID string `json:"user_id"`
 	Email  string `json:"email"`
+	// EmailVerified gates every route outside /auth; see handler.AuthInject.
+	EmailVerified bool `json:"ev"`
 	jwt.RegisteredClaims
 }
 
@@ -38,12 +40,13 @@ func NewJWTService(secret string, accessTTL time.Duration) *JWTService {
 
 // Issue mints a signed access token for the user. Returns the token and its
 // expiry so callers can echo TTL to clients if useful.
-func (j *JWTService) Issue(userID, email string) (string, time.Time, error) {
+func (j *JWTService) Issue(userID, email string, emailVerified bool) (string, time.Time, error) {
 	now := time.Now()
 	exp := now.Add(j.accessTTL)
 	claims := JWTClaims{
-		UserID: userID,
-		Email:  email,
+		UserID:        userID,
+		Email:         email,
+		EmailVerified: emailVerified,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(exp),
 			IssuedAt:  jwt.NewNumericDate(now),

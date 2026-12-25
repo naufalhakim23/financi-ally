@@ -27,7 +27,13 @@ func AuthInject(verifier *auth.JWTService) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if raw := bearerToken(r); raw != "" {
 				if claims, err := verifier.Verify(raw); err == nil {
-					p := &auth.Principal{UserID: claims.UserID, Email: claims.Email}
+					// An unverified account can only reach /auth (verify, resend,
+					// me, refresh, logout) until it proves the address is its own.
+					if !claims.EmailVerified && !strings.HasPrefix(r.URL.Path, "/auth/") {
+						writeJSONError(w, http.StatusForbidden, "email_unverified", "confirm your email to continue")
+						return
+					}
+					p := &auth.Principal{UserID: claims.UserID, Email: claims.Email, EmailVerified: claims.EmailVerified}
 					r = r.WithContext(context.WithValue(r.Context(), ctxkey.Auth, p))
 				}
 				// An invalid token on a public route is ignored; on a protected

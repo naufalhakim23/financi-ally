@@ -65,6 +65,15 @@ export const useHoldings = () =>
 export const useTrades = (instrumentId?: string) =>
   useQuery({ queryKey: qk.trades(instrumentId), queryFn: () => authedApi.listTrades(instrumentId).then((r) => r.trades) });
 
+/** Headlines for a stock. The server refetches at most every few hours, so a long staleTime is fine. */
+export const useNews = (instrumentId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: qk.news(instrumentId),
+    queryFn: () => authedApi.listNews(instrumentId),
+    enabled,
+    staleTime: 30 * 60_000,
+  });
+
 /** What a holding is worth in its own currency. Unpriced: at cost. */
 export const holdingValue = (h: Holding) => h.value_minor ?? h.cost_minor;
 

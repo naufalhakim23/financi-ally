@@ -19,6 +19,9 @@ import (
 	"github.com/naufalhakim23/financi-ally/backend/internal/db"
 )
 
+// newsHits counts Google News requests so the test can check the refetch TTL.
+var newsHits int
+
 // stub serves the two Yahoo/CoinGecko endpoints we call. BBCA's price is
 // read from *bbca so the test can move it between lookup and refresh.
 func stub(bbca *string) *httptest.Server {
@@ -31,6 +34,14 @@ func stub(bbca *string) *httptest.Server {
 			fmt.Fprint(w, `{"chart":{"result":null,"error":{"code":"Not Found"}}}`)
 		case r.URL.Path == "/search":
 			fmt.Fprint(w, `{"coins":[{"id":"bitcoin","name":"Bitcoin","symbol":"BTC"}]}`)
+		case r.URL.Path == "/rss/search":
+			newsHits++
+			fmt.Fprint(w, `<rss><channel>
+<item><title>BBCA cetak laba rekor - Kontan</title><link>https://n.test/1</link><pubDate>Tue, 22 Dec 2026 09:15:12 GMT</pubDate><source url="https://kontan.co.id">Kontan</source></item>
+<item><title>Saham Bank Central Asia menguat - Bisnis</title><link>https://n.test/2</link><pubDate>Wed, 23 Dec 2026 01:00:00 GMT</pubDate><source url="https://bisnis.com">Bisnis</source></item>
+<item><title>IHSG ditutup melemah - CNBC</title><link>https://n.test/3</link><pubDate>Wed, 23 Dec 2026 02:00:00 GMT</pubDate><source url="https://cnbc.com">CNBC</source></item>
+<item><title>Lama sekali BBCA - Arsip</title><link>https://n.test/old</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><source url="https://x">Arsip</source></item>
+</channel></rss>`)
 		case r.URL.Path == "/simple/price":
 			fmt.Fprint(w, `{"bitcoin":{"usd":50317.5}}`)
 		default:
@@ -66,7 +77,7 @@ func TestHoldingsAndIsolation(t *testing.T) {
 	bbca := "5950.0"
 	srv := stub(&bbca)
 	defer srv.Close()
-	r := NewRepo(pool, &Sources{Client: srv.Client(), Yahoo: srv.URL, CoinGecko: srv.URL})
+	r := NewRepo(pool, &Sources{Client: srv.Client(), Yahoo: srv.URL, CoinGecko: srv.URL, GoogleNewsURL: srv.URL})
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -227,5 +238,24 @@ func TestHoldingsAndIsolation(t *testing.T) {
 	must(err)
 	if late, err := r.PostCoupons(ctx, now); err != nil || late != 1 {
 		t.Fatalf("late buy posted %d, %v", late, err)
+	}
+
+	// News: matched by ticker or company name, unrelated and >30-day items dropped,
+	// refetched at most once per TTL, shared across users who can see the stock.
+	newsHits = 0
+	news, fresh, err := r.ListNews(ctx, alice, b.Id, 20)
+	must(err)
+	if !fresh || len(news) != 2 || news[0].Title != "Saham Bank Central Asia menguat" || news[1].Source != "Kontan" {
+		t.Fatalf("news = %+v fresh=%v", news, fresh)
+	}
+	news, _, err = r.ListNews(ctx, bob, b.Id, 1)
+	must(err)
+	if len(news) != 1 || newsHits != 1 {
+		t.Fatalf("bob news = %d items after %d fetches", len(news), newsHits)
+	}
+	_, _, err = r.ListNews(ctx, bob, fund.Id, 20)
+	wantErr(err, ErrNotFound)
+	if news, _, _ = r.ListNews(ctx, alice, fund.Id, 20); len(news) != 0 || newsHits != 1 {
+		t.Fatalf("manual instrument fetched news: %d", newsHits)
 	}
 }

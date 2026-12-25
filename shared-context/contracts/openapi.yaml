@@ -778,6 +778,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /instruments/{id}/news:
+    get:
+      operationId: listNews
+      tags: [holdings]
+      summary: Recent headlines for a stock (Google News, refreshed every few hours)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: newest first; empty for crypto, SBN and manual instruments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewsList'
+        '404':
+          description: not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /instruments/{id}/prices:
     post:
       operationId: setPrice
@@ -1397,6 +1437,30 @@ components:
           format: date
         close:
           $ref: '#/components/schemas/Decimal'
+    NewsItem:
+      type: object
+      required: [url, title, source, published_at]
+      properties:
+        url:
+          type: string
+        title:
+          type: string
+        source:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+    NewsList:
+      type: object
+      required: [items, fresh]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewsItem'
+        fresh:
+          type: boolean
+          description: false when the news source could not be reached and stored headlines are shown
     PriceRefreshResult:
       type: object
       required: [count, failed]

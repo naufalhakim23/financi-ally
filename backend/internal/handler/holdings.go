@@ -127,3 +127,22 @@ func (s *ServerImpl) ListHoldings(ctx context.Context, _ api.ListHoldingsRequest
 	}
 	return api.ListHoldings200JSONResponse{Holdings: list}, nil
 }
+
+func (s *ServerImpl) ListNews(ctx context.Context, req api.ListNewsRequestObject) (api.ListNewsResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit := 20
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	items, fresh, err := s.hold.ListNews(ctx, uid, req.Id, limit)
+	switch {
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.ListNews404JSONResponse(errNotFound), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.ListNews200JSONResponse{Items: items, Fresh: fresh}, nil
+}

@@ -18,6 +18,8 @@ tags:
     description: Exchange rates and multi-currency
   - name: money
     description: Accounts, categories, transactions, transfers
+  - name: holdings
+    description: Instruments, prices, trades, positions
 paths:
   /healthz:
     get:
@@ -713,6 +715,258 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /instruments:
+    get:
+      operationId: listInstruments
+      tags: [holdings]
+      summary: Instruments I can trade (public ones plus my manual ones)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: instruments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstrumentList'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: createInstrument
+      tags: [holdings]
+      summary: Add an instrument, or return the existing public one
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstrumentCreate'
+      responses:
+        '201':
+          description: instrument
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instrument'
+        '400':
+          description: invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: symbol not found at the price source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: you already have a manual instrument with this symbol
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /instruments/{id}/prices:
+    post:
+      operationId: setPrice
+      tags: [holdings]
+      summary: Set a price by hand on one of my manual instruments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceCreate'
+      responses:
+        '200':
+          description: stored price
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Price'
+        '400':
+          description: invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /trades:
+    get:
+      operationId: listTrades
+      tags: [holdings]
+      summary: My trades, newest first
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: instrument_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: trades
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradeList'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: createTrade
+      tags: [holdings]
+      summary: Record a buy or sell
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeCreate'
+      responses:
+        '201':
+          description: trade
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trade'
+        '400':
+          description: invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: sells more than you hold
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /trades/{id}:
+    delete:
+      operationId: deleteTrade
+      tags: [holdings]
+      summary: Delete a trade
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: deleted
+        '404':
+          description: not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: would leave you holding a negative quantity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /holdings:
+    get:
+      operationId: listHoldings
+      tags: [holdings]
+      summary: My open positions with the latest price
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: holdings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldingList'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /prices/refresh:
+    post:
+      operationId: refreshPrices
+      tags: [holdings]
+      summary: Fetch the latest close for every public instrument
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: refresh result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceRefreshResult'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1052,3 +1306,180 @@ components:
           description: positive, in the to-account currency; required when the currencies differ
         note:
           type: string
+    Exchange:
+      type: string
+      enum: [IDX, US, CRYPTO, MANUAL]
+      description: MANUAL instruments are private to you and priced by hand
+    Decimal:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]+)?$'
+      description: non-negative decimal as a string, e.g. "0.0025" or "9875"
+    Instrument:
+      type: object
+      required: [id, exchange, symbol, name, currency]
+      properties:
+        id:
+          type: string
+          format: uuid
+        exchange:
+          $ref: '#/components/schemas/Exchange'
+        symbol:
+          type: string
+          description: BBCA, AAPL, BTC
+        name:
+          type: string
+        currency:
+          type: string
+    InstrumentList:
+      type: object
+      required: [instruments]
+      properties:
+        instruments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Instrument'
+    InstrumentCreate:
+      type: object
+      required: [exchange, symbol]
+      properties:
+        exchange:
+          $ref: '#/components/schemas/Exchange'
+        symbol:
+          type: string
+        name:
+          type: string
+          description: required for MANUAL; looked up otherwise
+        currency:
+          type: string
+          description: required for MANUAL; looked up otherwise
+    Price:
+      type: object
+      required: [instrument_id, date, close, source]
+      properties:
+        instrument_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        close:
+          $ref: '#/components/schemas/Decimal'
+        source:
+          type: string
+    PriceCreate:
+      type: object
+      required: [date, close]
+      properties:
+        date:
+          type: string
+          format: date
+        close:
+          $ref: '#/components/schemas/Decimal'
+    PriceRefreshResult:
+      type: object
+      required: [count, failed]
+      properties:
+        count:
+          type: integer
+        failed:
+          type: array
+          items:
+            type: string
+          description: symbols the source did not return
+    TradeSide:
+      type: string
+      enum: [buy, sell]
+    Trade:
+      type: object
+      required: [id, account_id, instrument_id, date, side, qty, price, fee_minor, note]
+      properties:
+        id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          format: uuid
+        instrument_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        side:
+          $ref: '#/components/schemas/TradeSide'
+        qty:
+          $ref: '#/components/schemas/Decimal'
+        price:
+          $ref: '#/components/schemas/Decimal'
+        fee_minor:
+          type: integer
+          format: int64
+          description: in the instrument currency
+        note:
+          type: string
+    TradeList:
+      type: object
+      required: [trades]
+      properties:
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trade'
+    TradeCreate:
+      type: object
+      required: [account_id, instrument_id, date, side, qty, price]
+      properties:
+        account_id:
+          type: string
+          format: uuid
+        instrument_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        side:
+          $ref: '#/components/schemas/TradeSide'
+        qty:
+          $ref: '#/components/schemas/Decimal'
+        price:
+          $ref: '#/components/schemas/Decimal'
+          description: per unit, in the instrument currency
+        fee_minor:
+          type: integer
+          format: int64
+          minimum: 0
+        note:
+          type: string
+    Holding:
+      type: object
+      required: [instrument, qty, avg_cost, cost_minor]
+      properties:
+        instrument:
+          $ref: '#/components/schemas/Instrument'
+        qty:
+          $ref: '#/components/schemas/Decimal'
+        avg_cost:
+          $ref: '#/components/schemas/Decimal'
+          description: per unit including buy fees, instrument currency
+        cost_minor:
+          type: integer
+          format: int64
+          description: qty × avg_cost, instrument currency
+        price:
+          $ref: '#/components/schemas/Decimal'
+        price_date:
+          type: string
+          format: date
+        value_minor:
+          type: integer
+          format: int64
+          description: qty × price, instrument currency; absent with no price
+    HoldingList:
+      type: object
+      required: [holdings]
+      properties:
+        holdings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Holding'

@@ -77,6 +77,30 @@ func (e CategoryKind) Valid() bool {
 	}
 }
 
+// Defines values for Exchange.
+const (
+	CRYPTO Exchange = "CRYPTO"
+	IDX    Exchange = "IDX"
+	MANUAL Exchange = "MANUAL"
+	US     Exchange = "US"
+)
+
+// Valid indicates whether the value is a known member of the Exchange enum.
+func (e Exchange) Valid() bool {
+	switch e {
+	case CRYPTO:
+		return true
+	case IDX:
+		return true
+	case MANUAL:
+		return true
+	case US:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatusDb.
 const (
 	Down HealthStatusDb = "down"
@@ -89,6 +113,24 @@ func (e HealthStatusDb) Valid() bool {
 	case Down:
 		return true
 	case Up:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TradeSide.
+const (
+	Buy  TradeSide = "buy"
+	Sell TradeSide = "sell"
+)
+
+// Valid indicates whether the value is a known member of the TradeSide enum.
+func (e TradeSide) Valid() bool {
+	switch e {
+	case Buy:
+		return true
+	case Sell:
 		return true
 	default:
 		return false
@@ -168,6 +210,9 @@ type CategoryList struct {
 	Categories []Category `json:"categories"`
 }
 
+// Decimal non-negative decimal as a string, e.g. "0.0025" or "9875"
+type Decimal = string
+
 // Error defines model for Error.
 type Error struct {
 	// Code stable machine code for this error class
@@ -180,6 +225,9 @@ type Error struct {
 	// Example: invalid credentials
 	Message string `json:"message"`
 }
+
+// Exchange MANUAL instruments are private to you and priced by hand
+type Exchange string
 
 // ForgotPasswordRequest defines model for ForgotPasswordRequest.
 type ForgotPasswordRequest struct {
@@ -243,10 +291,90 @@ type HealthStatus struct {
 // Example: up
 type HealthStatusDb string
 
+// Holding defines model for Holding.
+type Holding struct {
+	// AvgCost non-negative decimal as a string, e.g. "0.0025" or "9875"
+	AvgCost Decimal `json:"avg_cost"`
+
+	// CostMinor qty × avg_cost, instrument currency
+	CostMinor  int64      `json:"cost_minor"`
+	Instrument Instrument `json:"instrument"`
+
+	// Price non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Price     *Decimal            `json:"price,omitempty"`
+	PriceDate *openapi_types.Date `json:"price_date,omitempty"`
+
+	// Qty non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Qty Decimal `json:"qty"`
+
+	// ValueMinor qty × price, instrument currency; absent with no price
+	ValueMinor *int64 `json:"value_minor,omitempty"`
+}
+
+// HoldingList defines model for HoldingList.
+type HoldingList struct {
+	Holdings []Holding `json:"holdings"`
+}
+
+// Instrument defines model for Instrument.
+type Instrument struct {
+	Currency string `json:"currency"`
+
+	// Exchange MANUAL instruments are private to you and priced by hand
+	Exchange Exchange           `json:"exchange"`
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
+
+	// Symbol BBCA, AAPL, BTC
+	Symbol string `json:"symbol"`
+}
+
+// InstrumentCreate defines model for InstrumentCreate.
+type InstrumentCreate struct {
+	// Currency required for MANUAL; looked up otherwise
+	Currency *string `json:"currency,omitempty"`
+
+	// Exchange MANUAL instruments are private to you and priced by hand
+	Exchange Exchange `json:"exchange"`
+
+	// Name required for MANUAL; looked up otherwise
+	Name   *string `json:"name,omitempty"`
+	Symbol string  `json:"symbol"`
+}
+
+// InstrumentList defines model for InstrumentList.
+type InstrumentList struct {
+	Instruments []Instrument `json:"instruments"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Email    openapi_types.Email `json:"email"`
 	Password string              `json:"password"`
+}
+
+// Price defines model for Price.
+type Price struct {
+	// Close non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Close        Decimal            `json:"close"`
+	Date         openapi_types.Date `json:"date"`
+	InstrumentId openapi_types.UUID `json:"instrument_id"`
+	Source       string             `json:"source"`
+}
+
+// PriceCreate defines model for PriceCreate.
+type PriceCreate struct {
+	// Close non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Close Decimal            `json:"close"`
+	Date  openapi_types.Date `json:"date"`
+}
+
+// PriceRefreshResult defines model for PriceRefreshResult.
+type PriceRefreshResult struct {
+	Count int `json:"count"`
+
+	// Failed symbols the source did not return
+	Failed []string `json:"failed"`
 }
 
 // RefreshRequest defines model for RefreshRequest.
@@ -272,6 +400,49 @@ type ResetPasswordRequest struct {
 	Email    openapi_types.Email `json:"email"`
 	Password string              `json:"password"`
 }
+
+// Trade defines model for Trade.
+type Trade struct {
+	AccountId openapi_types.UUID `json:"account_id"`
+	Date      openapi_types.Date `json:"date"`
+
+	// FeeMinor in the instrument currency
+	FeeMinor     int64              `json:"fee_minor"`
+	Id           openapi_types.UUID `json:"id"`
+	InstrumentId openapi_types.UUID `json:"instrument_id"`
+	Note         string             `json:"note"`
+
+	// Price non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Price Decimal `json:"price"`
+
+	// Qty non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Qty  Decimal   `json:"qty"`
+	Side TradeSide `json:"side"`
+}
+
+// TradeCreate defines model for TradeCreate.
+type TradeCreate struct {
+	AccountId    openapi_types.UUID `json:"account_id"`
+	Date         openapi_types.Date `json:"date"`
+	FeeMinor     *int64             `json:"fee_minor,omitempty"`
+	InstrumentId openapi_types.UUID `json:"instrument_id"`
+	Note         *string            `json:"note,omitempty"`
+
+	// Price non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Price Decimal `json:"price"`
+
+	// Qty non-negative decimal as a string, e.g. "0.0025" or "9875"
+	Qty  Decimal   `json:"qty"`
+	Side TradeSide `json:"side"`
+}
+
+// TradeList defines model for TradeList.
+type TradeList struct {
+	Trades []Trade `json:"trades"`
+}
+
+// TradeSide defines model for TradeSide.
+type TradeSide string
 
 // Transaction defines model for Transaction.
 type Transaction struct {
@@ -334,6 +505,11 @@ type GetFxRateParams struct {
 	AsOf *openapi_types.Date `form:"as_of,omitempty" json:"as_of,omitempty"`
 }
 
+// ListTradesParams defines parameters for ListTrades.
+type ListTradesParams struct {
+	InstrumentId *openapi_types.UUID `form:"instrument_id,omitempty" json:"instrument_id,omitempty"`
+}
+
 // ListTransactionsParams defines parameters for ListTransactions.
 type ListTransactionsParams struct {
 	AccountId *openapi_types.UUID `form:"account_id,omitempty" json:"account_id,omitempty"`
@@ -369,6 +545,15 @@ type RegisterJSONRequestBody = RegisterRequest
 
 // CreateCategoryJSONRequestBody defines body for CreateCategory for application/json ContentType.
 type CreateCategoryJSONRequestBody = CategoryCreate
+
+// CreateInstrumentJSONRequestBody defines body for CreateInstrument for application/json ContentType.
+type CreateInstrumentJSONRequestBody = InstrumentCreate
+
+// SetPriceJSONRequestBody defines body for SetPrice for application/json ContentType.
+type SetPriceJSONRequestBody = PriceCreate
+
+// CreateTradeJSONRequestBody defines body for CreateTrade for application/json ContentType.
+type CreateTradeJSONRequestBody = TradeCreate
 
 // CreateTransactionJSONRequestBody defines body for CreateTransaction for application/json ContentType.
 type CreateTransactionJSONRequestBody = TransactionCreate
@@ -435,6 +620,30 @@ type ServerInterface interface {
 	// GetHealthz Liveness + DB connectivity
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
+	// ListHoldings My open positions with the latest price
+	// (GET /holdings)
+	ListHoldings(w http.ResponseWriter, r *http.Request)
+	// ListInstruments Instruments I can trade (public ones plus my manual ones)
+	// (GET /instruments)
+	ListInstruments(w http.ResponseWriter, r *http.Request)
+	// CreateInstrument Add an instrument, or return the existing public one
+	// (POST /instruments)
+	CreateInstrument(w http.ResponseWriter, r *http.Request)
+	// SetPrice Set a price by hand on one of my manual instruments
+	// (POST /instruments/{id}/prices)
+	SetPrice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RefreshPrices Fetch the latest close for every public instrument
+	// (POST /prices/refresh)
+	RefreshPrices(w http.ResponseWriter, r *http.Request)
+	// ListTrades My trades, newest first
+	// (GET /trades)
+	ListTrades(w http.ResponseWriter, r *http.Request, params ListTradesParams)
+	// CreateTrade Record a buy or sell
+	// (POST /trades)
+	CreateTrade(w http.ResponseWriter, r *http.Request)
+	// DeleteTrade Delete a trade
+	// (DELETE /trades/{id})
+	DeleteTrade(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListTransactions List my transactions, newest first
 	// (GET /transactions)
 	ListTransactions(w http.ResponseWriter, r *http.Request, params ListTransactionsParams)
@@ -564,6 +773,54 @@ func (_ Unimplemented) GetFxRate(w http.ResponseWriter, r *http.Request, base st
 // GetHealthz Liveness + DB connectivity
 // (GET /healthz)
 func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListHoldings My open positions with the latest price
+// (GET /holdings)
+func (_ Unimplemented) ListHoldings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListInstruments Instruments I can trade (public ones plus my manual ones)
+// (GET /instruments)
+func (_ Unimplemented) ListInstruments(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateInstrument Add an instrument, or return the existing public one
+// (POST /instruments)
+func (_ Unimplemented) CreateInstrument(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPrice Set a price by hand on one of my manual instruments
+// (POST /instruments/{id}/prices)
+func (_ Unimplemented) SetPrice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RefreshPrices Fetch the latest close for every public instrument
+// (POST /prices/refresh)
+func (_ Unimplemented) RefreshPrices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTrades My trades, newest first
+// (GET /trades)
+func (_ Unimplemented) ListTrades(w http.ResponseWriter, r *http.Request, params ListTradesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTrade Record a buy or sell
+// (POST /trades)
+func (_ Unimplemented) CreateTrade(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteTrade Delete a trade
+// (DELETE /trades/{id})
+func (_ Unimplemented) DeleteTrade(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -939,6 +1196,161 @@ func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListHoldings operation middleware
+func (siw *ServerInterfaceWrapper) ListHoldings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHoldings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInstruments operation middleware
+func (siw *ServerInterfaceWrapper) ListInstruments(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInstruments(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateInstrument operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstrument(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInstrument(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPrice operation middleware
+func (siw *ServerInterfaceWrapper) SetPrice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPrice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RefreshPrices operation middleware
+func (siw *ServerInterfaceWrapper) RefreshPrices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshPrices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTrades operation middleware
+func (siw *ServerInterfaceWrapper) ListTrades(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTradesParams
+
+	// ------------- Optional query parameter "instrument_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "instrument_id", r.URL.Query(), &params.InstrumentId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "instrument_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "instrument_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTrades(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTrade operation middleware
+func (siw *ServerInterfaceWrapper) CreateTrade(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTrade(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTrade operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTrade(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTrade(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTransactions operation middleware
 func (siw *ServerInterfaceWrapper) ListTransactions(w http.ResponseWriter, r *http.Request) {
 
@@ -1220,6 +1632,30 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/transfers", wrapper.CreateTransfer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/instruments", wrapper.ListInstruments)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/instruments", wrapper.CreateInstrument)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/instruments/{id}/prices", wrapper.SetPrice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/trades", wrapper.ListTrades)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/trades", wrapper.CreateTrade)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/trades/{id}", wrapper.DeleteTrade)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/holdings", wrapper.ListHoldings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/prices/refresh", wrapper.RefreshPrices)
 	})
 
 	return r
@@ -2064,6 +2500,426 @@ func (response GetHealthz503JSONResponse) VisitGetHealthzResponse(w http.Respons
 	return err
 }
 
+type ListHoldingsRequestObject struct {
+}
+
+type ListHoldingsResponseObject interface {
+	VisitListHoldingsResponse(w http.ResponseWriter) error
+}
+
+type ListHoldings200JSONResponse HoldingList
+
+func (response ListHoldings200JSONResponse) VisitListHoldingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHoldings401JSONResponse Error
+
+func (response ListHoldings401JSONResponse) VisitListHoldingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInstrumentsRequestObject struct {
+}
+
+type ListInstrumentsResponseObject interface {
+	VisitListInstrumentsResponse(w http.ResponseWriter) error
+}
+
+type ListInstruments200JSONResponse InstrumentList
+
+func (response ListInstruments200JSONResponse) VisitListInstrumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInstruments401JSONResponse Error
+
+func (response ListInstruments401JSONResponse) VisitListInstrumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInstrumentRequestObject struct {
+	Body *CreateInstrumentJSONRequestBody
+}
+
+type CreateInstrumentResponseObject interface {
+	VisitCreateInstrumentResponse(w http.ResponseWriter) error
+}
+
+type CreateInstrument201JSONResponse Instrument
+
+func (response CreateInstrument201JSONResponse) VisitCreateInstrumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInstrument400JSONResponse Error
+
+func (response CreateInstrument400JSONResponse) VisitCreateInstrumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInstrument401JSONResponse Error
+
+func (response CreateInstrument401JSONResponse) VisitCreateInstrumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInstrument404JSONResponse Error
+
+func (response CreateInstrument404JSONResponse) VisitCreateInstrumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInstrument409JSONResponse Error
+
+func (response CreateInstrument409JSONResponse) VisitCreateInstrumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPriceRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetPriceJSONRequestBody
+}
+
+type SetPriceResponseObject interface {
+	VisitSetPriceResponse(w http.ResponseWriter) error
+}
+
+type SetPrice200JSONResponse Price
+
+func (response SetPrice200JSONResponse) VisitSetPriceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPrice400JSONResponse Error
+
+func (response SetPrice400JSONResponse) VisitSetPriceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPrice401JSONResponse Error
+
+func (response SetPrice401JSONResponse) VisitSetPriceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPrice404JSONResponse Error
+
+func (response SetPrice404JSONResponse) VisitSetPriceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshPricesRequestObject struct {
+}
+
+type RefreshPricesResponseObject interface {
+	VisitRefreshPricesResponse(w http.ResponseWriter) error
+}
+
+type RefreshPrices200JSONResponse PriceRefreshResult
+
+func (response RefreshPrices200JSONResponse) VisitRefreshPricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshPrices401JSONResponse Error
+
+func (response RefreshPrices401JSONResponse) VisitRefreshPricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTradesRequestObject struct {
+	Params ListTradesParams
+}
+
+type ListTradesResponseObject interface {
+	VisitListTradesResponse(w http.ResponseWriter) error
+}
+
+type ListTrades200JSONResponse TradeList
+
+func (response ListTrades200JSONResponse) VisitListTradesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrades401JSONResponse Error
+
+func (response ListTrades401JSONResponse) VisitListTradesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTradeRequestObject struct {
+	Body *CreateTradeJSONRequestBody
+}
+
+type CreateTradeResponseObject interface {
+	VisitCreateTradeResponse(w http.ResponseWriter) error
+}
+
+type CreateTrade201JSONResponse Trade
+
+func (response CreateTrade201JSONResponse) VisitCreateTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrade400JSONResponse Error
+
+func (response CreateTrade400JSONResponse) VisitCreateTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrade401JSONResponse Error
+
+func (response CreateTrade401JSONResponse) VisitCreateTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrade404JSONResponse Error
+
+func (response CreateTrade404JSONResponse) VisitCreateTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrade409JSONResponse Error
+
+func (response CreateTrade409JSONResponse) VisitCreateTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTradeRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteTradeResponseObject interface {
+	VisitDeleteTradeResponse(w http.ResponseWriter) error
+}
+
+type DeleteTrade204Response struct {
+}
+
+func (response DeleteTrade204Response) VisitDeleteTradeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTrade401JSONResponse Error
+
+func (response DeleteTrade401JSONResponse) VisitDeleteTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTrade404JSONResponse Error
+
+func (response DeleteTrade404JSONResponse) VisitDeleteTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTrade409JSONResponse Error
+
+func (response DeleteTrade409JSONResponse) VisitDeleteTradeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTransactionsRequestObject struct {
 	Params ListTransactionsParams
 }
@@ -2303,6 +3159,30 @@ type StrictServerInterface interface {
 	// GetHealthz Liveness + DB connectivity
 	// (GET /healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
+	// ListHoldings My open positions with the latest price
+	// (GET /holdings)
+	ListHoldings(ctx context.Context, request ListHoldingsRequestObject) (ListHoldingsResponseObject, error)
+	// ListInstruments Instruments I can trade (public ones plus my manual ones)
+	// (GET /instruments)
+	ListInstruments(ctx context.Context, request ListInstrumentsRequestObject) (ListInstrumentsResponseObject, error)
+	// CreateInstrument Add an instrument, or return the existing public one
+	// (POST /instruments)
+	CreateInstrument(ctx context.Context, request CreateInstrumentRequestObject) (CreateInstrumentResponseObject, error)
+	// SetPrice Set a price by hand on one of my manual instruments
+	// (POST /instruments/{id}/prices)
+	SetPrice(ctx context.Context, request SetPriceRequestObject) (SetPriceResponseObject, error)
+	// RefreshPrices Fetch the latest close for every public instrument
+	// (POST /prices/refresh)
+	RefreshPrices(ctx context.Context, request RefreshPricesRequestObject) (RefreshPricesResponseObject, error)
+	// ListTrades My trades, newest first
+	// (GET /trades)
+	ListTrades(ctx context.Context, request ListTradesRequestObject) (ListTradesResponseObject, error)
+	// CreateTrade Record a buy or sell
+	// (POST /trades)
+	CreateTrade(ctx context.Context, request CreateTradeRequestObject) (CreateTradeResponseObject, error)
+	// DeleteTrade Delete a trade
+	// (DELETE /trades/{id})
+	DeleteTrade(ctx context.Context, request DeleteTradeRequestObject) (DeleteTradeResponseObject, error)
 	// ListTransactions List my transactions, newest first
 	// (GET /transactions)
 	ListTransactions(ctx context.Context, request ListTransactionsRequestObject) (ListTransactionsResponseObject, error)
@@ -2892,6 +3772,225 @@ func (sh *strictHandler) GetHealthz(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListHoldings operation middleware
+func (sh *strictHandler) ListHoldings(w http.ResponseWriter, r *http.Request) {
+	var request ListHoldingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListHoldings(ctx, request.(ListHoldingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHoldings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHoldingsResponseObject); ok {
+		if err := validResponse.VisitListHoldingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListInstruments operation middleware
+func (sh *strictHandler) ListInstruments(w http.ResponseWriter, r *http.Request) {
+	var request ListInstrumentsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInstruments(ctx, request.(ListInstrumentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInstruments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListInstrumentsResponseObject); ok {
+		if err := validResponse.VisitListInstrumentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateInstrument operation middleware
+func (sh *strictHandler) CreateInstrument(w http.ResponseWriter, r *http.Request) {
+	var request CreateInstrumentRequestObject
+
+	var body CreateInstrumentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateInstrument(ctx, request.(CreateInstrumentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateInstrument")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateInstrumentResponseObject); ok {
+		if err := validResponse.VisitCreateInstrumentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPrice operation middleware
+func (sh *strictHandler) SetPrice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetPriceRequestObject
+
+	request.Id = id
+
+	var body SetPriceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPrice(ctx, request.(SetPriceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPrice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPriceResponseObject); ok {
+		if err := validResponse.VisitSetPriceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefreshPrices operation middleware
+func (sh *strictHandler) RefreshPrices(w http.ResponseWriter, r *http.Request) {
+	var request RefreshPricesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RefreshPrices(ctx, request.(RefreshPricesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshPrices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RefreshPricesResponseObject); ok {
+		if err := validResponse.VisitRefreshPricesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTrades operation middleware
+func (sh *strictHandler) ListTrades(w http.ResponseWriter, r *http.Request, params ListTradesParams) {
+	var request ListTradesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTrades(ctx, request.(ListTradesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrades")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTradesResponseObject); ok {
+		if err := validResponse.VisitListTradesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTrade operation middleware
+func (sh *strictHandler) CreateTrade(w http.ResponseWriter, r *http.Request) {
+	var request CreateTradeRequestObject
+
+	var body CreateTradeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTrade(ctx, request.(CreateTradeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTrade")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTradeResponseObject); ok {
+		if err := validResponse.VisitCreateTradeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTrade operation middleware
+func (sh *strictHandler) DeleteTrade(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteTradeRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteTrade(ctx, request.(DeleteTradeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTrade")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTradeResponseObject); ok {
+		if err := validResponse.VisitDeleteTradeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListTransactions operation middleware
 func (sh *strictHandler) ListTransactions(w http.ResponseWriter, r *http.Request, params ListTransactionsParams) {
 	var request ListTransactionsRequestObject
@@ -3011,79 +4110,96 @@ func (sh *strictHandler) CreateTransfer(w http.ResponseWriter, r *http.Request) 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"PYoet8pW8Yq/sxT+Zi+H+OuP1/8XAAD//w==",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

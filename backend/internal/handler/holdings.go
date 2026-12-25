@@ -1,0 +1,129 @@
+package handler
+
+import (
+	"context"
+	"errors"
+
+	"github.com/naufalhakim23/financi-ally/backend/api"
+	"github.com/naufalhakim23/financi-ally/backend/internal/holdings"
+)
+
+var errOversell = api.Error{Code: "oversell", Message: "you would hold a negative quantity"}
+
+func (s *ServerImpl) ListInstruments(ctx context.Context, _ api.ListInstrumentsRequestObject) (api.ListInstrumentsResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.hold.ListInstruments(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	return api.ListInstruments200JSONResponse{Instruments: list}, nil
+}
+
+func (s *ServerImpl) CreateInstrument(ctx context.Context, req api.CreateInstrumentRequestObject) (api.CreateInstrumentResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, err := s.hold.CreateInstrument(ctx, uid, *req.Body)
+	switch {
+	case errors.Is(err, holdings.ErrInvalid):
+		return api.CreateInstrument400JSONResponse(errInvalid), nil
+	case errors.Is(err, holdings.ErrUnknownSymbol):
+		return api.CreateInstrument404JSONResponse(api.Error{Code: "unknown_symbol", Message: "the price source has no such symbol"}), nil
+	case errors.Is(err, holdings.ErrConflict):
+		return api.CreateInstrument409JSONResponse(api.Error{Code: "exists", Message: "you already have an instrument with this symbol"}), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.CreateInstrument201JSONResponse(in), nil
+}
+
+func (s *ServerImpl) SetPrice(ctx context.Context, req api.SetPriceRequestObject) (api.SetPriceResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.hold.SetPrice(ctx, uid, req.Id, *req.Body)
+	switch {
+	case errors.Is(err, holdings.ErrInvalid):
+		return api.SetPrice400JSONResponse(errInvalid), nil
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.SetPrice404JSONResponse(errNotFound), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.SetPrice200JSONResponse(p), nil
+}
+
+// ponytail: like /fx/rates/refresh, any signed-in user may trigger it; it
+// only refetches public prices. Needs a cron token before V5 opens signup.
+func (s *ServerImpl) RefreshPrices(ctx context.Context, _ api.RefreshPricesRequestObject) (api.RefreshPricesResponseObject, error) {
+	n, failed, err := s.hold.RefreshPrices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return api.RefreshPrices200JSONResponse{Count: n, Failed: failed}, nil
+}
+
+func (s *ServerImpl) ListTrades(ctx context.Context, req api.ListTradesRequestObject) (api.ListTradesResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.hold.ListTrades(ctx, uid, req.Params.InstrumentId)
+	if err != nil {
+		return nil, err
+	}
+	return api.ListTrades200JSONResponse{Trades: list}, nil
+}
+
+func (s *ServerImpl) CreateTrade(ctx context.Context, req api.CreateTradeRequestObject) (api.CreateTradeResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.hold.CreateTrade(ctx, uid, *req.Body)
+	switch {
+	case errors.Is(err, holdings.ErrInvalid):
+		return api.CreateTrade400JSONResponse(errInvalid), nil
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.CreateTrade404JSONResponse(errNotFound), nil
+	case errors.Is(err, holdings.ErrOversell):
+		return api.CreateTrade409JSONResponse(errOversell), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.CreateTrade201JSONResponse(t), nil
+}
+
+func (s *ServerImpl) DeleteTrade(ctx context.Context, req api.DeleteTradeRequestObject) (api.DeleteTradeResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = s.hold.DeleteTrade(ctx, uid, req.Id)
+	switch {
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.DeleteTrade404JSONResponse(errNotFound), nil
+	case errors.Is(err, holdings.ErrOversell):
+		return api.DeleteTrade409JSONResponse(errOversell), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.DeleteTrade204Response{}, nil
+}
+
+func (s *ServerImpl) ListHoldings(ctx context.Context, _ api.ListHoldingsRequestObject) (api.ListHoldingsResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.hold.ListHoldings(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	return api.ListHoldings200JSONResponse{Holdings: list}, nil
+}

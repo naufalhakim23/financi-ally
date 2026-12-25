@@ -1,20 +1,26 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth";
 import { queryClient } from "@/lib/query";
 import { ThemeProvider } from "@/lib/theme";
-import { AccountsRoute } from "@/routes/accounts";
 import { AppLayout } from "@/routes/app-layout";
 import { ForgotPasswordRoute } from "@/routes/forgot-password";
-import { HoldingsRoute } from "@/routes/holdings";
 import { LandingRoute } from "@/routes/landing";
 import { LoginRoute } from "@/routes/login";
-import { OverviewRoute } from "@/routes/overview";
 import { RegisterRoute } from "@/routes/register";
 import { ResetPasswordRoute } from "@/routes/reset-password";
-import { SettingsRoute } from "@/routes/settings";
+
+// The signed-in screens (and lightweight-charts with them) load on first use,
+// so the landing page and sign-in stay small.
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
+const OverviewRoute = page(() => import("@/routes/overview"), "OverviewRoute");
+const AccountsRoute = page(() => import("@/routes/accounts"), "AccountsRoute");
+const HoldingsRoute = page(() => import("@/routes/holdings"), "HoldingsRoute");
+const SettingsRoute = page(() => import("@/routes/settings"), "SettingsRoute");
 
 export default function App() {
   return (

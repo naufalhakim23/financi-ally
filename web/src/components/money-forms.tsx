@@ -2,6 +2,7 @@ import { toMinor } from "@financially/domain/money";
 import { useId, useState, type ReactNode } from "react";
 
 import { Field } from "@/components/field";
+import { decimalsFor, formatValue } from "@/components/money";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -368,6 +369,7 @@ export function TradeDialog({
   const [price, setPrice] = useState("");
   const [fee, setFee] = useState("");
   const [note, setNote] = useState("");
+  const [moveCash, setMoveCash] = useState(true);
 
   const adding = pick === NEW || instruments.length === 0;
   const inst = adding ? undefined : (instruments.find((i) => i.id === pick) ?? instruments[0]);
@@ -378,6 +380,8 @@ export function TradeDialog({
     (a, b) => Number(!["brokerage", "crypto_wallet"].includes(a.kind)) - Number(!["brokerage", "crypto_wallet"].includes(b.kind)),
   );
   const account = sorted.find((a) => a.id === accountId) ?? sorted[0];
+  // The cash leg is booked in the account's currency, so it needs to match.
+  const cashOk = account?.currency === cur;
   const lots = usePrefs().idxUnit === "lots" && (inst?.exchange ?? exchange) === "IDX";
   const q = parseDecimal(qty);
   // Stored in shares; in lots mode the box takes lots of 100.
@@ -420,6 +424,7 @@ export function TradeDialog({
         price: p!,
         fee_minor: f.minor ?? 0,
         note: note.trim() || undefined,
+        move_cash: moveCash && cashOk,
       });
     },
     { onSuccess: reset },
@@ -436,6 +441,8 @@ export function TradeDialog({
         (exchange === "MANUAL" && (!name.trim() || !/^[a-z]{3}$/i.test(currency.trim()))) ||
         (exchange === "SBN" && (rate === null || !maturity))));
   const total = shares && p ? Number(shares) * Number(p) : null;
+  const feeMajor = (f.minor ?? 0) / 10 ** decimalsFor(cur);
+  const cash = total === null ? null : side === "buy" ? -(total + feeMajor) : total - feeMajor;
 
   return (
     <FormDialog
@@ -524,11 +531,24 @@ export function TradeDialog({
         />
         <Field label="Fee" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} error={f.error} placeholder="0" className="font-mono" />
       </div>
-      {total !== null ? (
-        <p className="text-caption text-dim font-mono">
-          Total {total.toLocaleString(undefined, { maximumFractionDigits: 8 })} {cur} (cash is not moved; record a transfer if it should be)
-        </p>
-      ) : null}
+      <label className="text-label text-ink flex items-start gap-2">
+        <input
+          type="checkbox"
+          checked={moveCash && cashOk}
+          disabled={!cashOk}
+          onChange={(e) => setMoveCash(e.target.checked)}
+          className="accent-primary mt-0.5 size-4"
+        />
+        <span>
+          {side === "buy" ? "Take the cost out of" : "Put the proceeds into"} {account?.name ?? "the account"}
+          {cash !== null ? <span className="text-caption text-dim block font-mono">{formatValue(cur, cash, { signed: true })}</span> : null}
+          {cashOk ? null : (
+            <span className="text-caption text-faint block">
+              {account?.name} is in {account?.currency}, this is in {cur}. Record the transfer yourself.
+            </span>
+          )}
+        </span>
+      </label>
       <Field label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
     </FormDialog>
   );

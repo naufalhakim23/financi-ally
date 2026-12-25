@@ -3,10 +3,11 @@ import { useSyncExternalStore } from "react";
 // Display preferences, per browser like the theme. They change how numbers
 // are shown and typed, never what is stored (quantities stay in shares).
 
-export type Prefs = { coupons: "gross" | "net"; idxUnit: "shares" | "lots" };
+export type Prefs = { coupons: "gross" | "net"; idxUnit: "shares" | "lots"; hideBalances: boolean };
 
 const KEY = "fa_prefs";
-const DEFAULTS: Prefs = { coupons: "gross", idxUnit: "shares" };
+// Balances start hidden: this gets opened on shared screens and in public.
+const DEFAULTS: Prefs = { coupons: "gross", idxUnit: "shares", hideBalances: true };
 const listeners = new Set<() => void>();
 let cache: Prefs | null = null;
 

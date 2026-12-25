@@ -22,6 +22,13 @@ type Quote struct {
 	Currency     string
 	Close        string // decimal, instrument currency
 	Day          time.Time
+	// Earlier daily closes (Yahoo only), so the day change has a previous close.
+	Earlier []DayClose
+}
+
+type DayClose struct {
+	Day   time.Time
+	Close string
 }
 
 // Sources fetches prices from the free APIs in the v2 plan: Yahoo's chart
@@ -102,10 +109,16 @@ func (s *Sources) YahooQuote(ctx context.Context, symbol string) (Quote, error) 
 					RegularMarketTime  int64       `json:"regularMarketTime"`
 					GMTOffset          int64       `json:"gmtoffset"`
 				} `json:"meta"`
+				Timestamp  []int64 `json:"timestamp"`
+				Indicators struct {
+					Quote []struct {
+						Close []json.Number `json:"close"`
+					} `json:"quote"`
+				} `json:"indicators"`
 			} `json:"result"`
 		} `json:"chart"`
 	}
-	u := s.Yahoo + "/v8/finance/chart/" + url.PathEscape(symbol) + "?range=1d&interval=1d"
+	u := s.Yahoo + "/v8/finance/chart/" + url.PathEscape(symbol) + "?range=5d&interval=1d"
 	if err := s.getJSON(ctx, u, &body); err != nil {
 		return Quote{}, err
 	}
@@ -119,7 +132,18 @@ func (s *Sources) YahooQuote(ctx context.Context, symbol string) (Quote, error) 
 	}
 	// The trading day in the exchange's own time zone, not the server's.
 	day := time.Unix(m.RegularMarketTime+m.GMTOffset, 0).UTC().Truncate(24 * time.Hour)
-	return Quote{SourceSymbol: m.Symbol, Name: name, Currency: strings.ToUpper(m.Currency), Close: m.RegularMarketPrice.String(), Day: day}, nil
+	q := Quote{SourceSymbol: m.Symbol, Name: name, Currency: strings.ToUpper(m.Currency), Close: m.RegularMarketPrice.String(), Day: day}
+	r := body.Chart.Result[0]
+	if len(r.Indicators.Quote) > 0 {
+		closes := r.Indicators.Quote[0].Close
+		for i, ts := range r.Timestamp {
+			d := time.Unix(ts+m.GMTOffset, 0).UTC().Truncate(24 * time.Hour)
+			if i < len(closes) && closes[i] != "" && d.Before(day) {
+				q.Earlier = append(q.Earlier, DayClose{d, closes[i].String()})
+			}
+		}
+	}
+	return q, nil
 }
 
 // CoinGeckoFind resolves a ticker (BTC) to a CoinGecko coin. Search results

@@ -1,10 +1,14 @@
-import { CandlestickChart, LayoutDashboard, Menu, Settings, Wallet } from "lucide-react";
-import { useState } from "react";
+import { CandlestickChart, Eye, EyeOff, LayoutDashboard, Menu, Search, Settings, Wallet } from "lucide-react";
+import { Suspense, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router";
 
+import { LoadingRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { CommandPalette } from "@/components/command-palette";
 import { useAuth } from "@/lib/auth";
+import { useShortcut } from "@/lib/money";
+import { setPref, usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 // Orca-style shell: a narrow sidebar with a flat list of four screens, and a
@@ -25,8 +29,12 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
       : "text-dim hover:bg-surface-container hover:text-ink",
   );
 
+const mod = typeof navigator !== "undefined" && /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl ";
+
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
+  const { hideBalances } = usePrefs();
+  const Toggle = hideBalances ? EyeOff : Eye;
   return (
     <div className="flex h-full flex-col gap-4 p-2">
       <div className="text-label text-ink px-2 pt-2 font-semibold">Financi-Ally</div>
@@ -39,6 +47,26 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
       <div className="border-outline mt-auto flex flex-col gap-0.5 border-t pt-2">
+        <button
+          type="button"
+          aria-pressed={hideBalances}
+          onClick={() => setPref("hideBalances", !hideBalances)}
+          className={linkClass({ isActive: false })}
+          title="Hide balances (H)"
+        >
+          <Toggle className="size-4 shrink-0" strokeWidth={1.75} />
+          <span className="flex-1 text-left">{hideBalances ? "Show balances" : "Hide balances"}</span>
+          <kbd className="text-caption text-faint font-mono">H</kbd>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true }))}
+          className={linkClass({ isActive: false })}
+        >
+          <Search className="size-4 shrink-0" strokeWidth={1.75} />
+          <span className="flex-1 text-left">Go to…</span>
+          <kbd className="text-caption text-faint font-mono">{mod}K</kbd>
+        </button>
         <NavLink to="/app/settings" onClick={onNavigate} className={linkClass}>
           <Settings className="size-4 shrink-0" strokeWidth={1.75} />
           Settings
@@ -53,6 +81,8 @@ export function AppLayout() {
   const { user, loading } = useAuth();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { hideBalances } = usePrefs();
+  useShortcut("h", () => setPref("hideBalances", !hideBalances));
 
   // Never decide before the boot refresh settles, or a reload bounces an
   // authenticated user to the login screen.
@@ -70,6 +100,7 @@ export function AppLayout() {
 
   return (
     <div className="bg-background flex min-h-dvh">
+      <CommandPalette />
       <aside className="border-outline bg-surface sticky top-0 hidden h-dvh w-52 shrink-0 border-r md:block">
         <SidebarContent />
       </aside>
@@ -90,7 +121,9 @@ export function AppLayout() {
         </header>
 
         <main className="min-w-0 flex-1 px-4 py-4 md:px-6">
-          <Outlet />
+          <Suspense fallback={<LoadingRows />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

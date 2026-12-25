@@ -20,6 +20,7 @@ import (
 	"github.com/naufalhakim23/financi-ally/backend/internal/db"
 	"github.com/naufalhakim23/financi-ally/backend/internal/fx"
 	"github.com/naufalhakim23/financi-ally/backend/internal/handler"
+	"github.com/naufalhakim23/financi-ally/backend/internal/holdings"
 	"github.com/naufalhakim23/financi-ally/backend/internal/mail"
 )
 
@@ -70,6 +71,21 @@ func main() {
 	fxSvc := fx.NewService(fxRepo)
 
 	serverImpl := handler.NewServerImpl(pool, svc, fxSvc)
+
+	// SBN coupons post themselves as income on their payment date. Idempotent,
+	// so an hourly tick plus one at boot covers restarts and missed days.
+	// ponytail: in-process ticker; move to the V5 cron if we run >1 replica.
+	go func() {
+		coupons := holdings.NewRepo(pool.Pool, nil)
+		for {
+			if n, err := coupons.PostCoupons(context.Background(), time.Now()); err != nil {
+				slog.Error("post coupons", "err", err)
+			} else if n > 0 {
+				slog.Info("posted coupons", "count", n)
+			}
+			time.Sleep(time.Hour)
+		}
+	}()
 
 	// Strict-server error handlers emit our JSON Error shape instead of plain
 	// text, and never leak internal error strings to clients.

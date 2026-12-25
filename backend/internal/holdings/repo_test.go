@@ -177,4 +177,55 @@ func TestHoldingsAndIsolation(t *testing.T) {
 
 	_, err = r.CreateTrade(ctx, alice, api.TradeCreate{AccountId: aliceAcct, InstrumentId: b.Id, Date: day, Side: api.Buy, Qty: "0", Price: "1"})
 	wantErr(err, ErrInvalid)
+
+	// SBN: private like MANUAL, valued at face value, bond fields round-trip.
+	_, err = r.CreateInstrument(ctx, alice, api.InstrumentCreate{Exchange: api.SBN, Symbol: "ORI025"})
+	wantErr(err, ErrInvalid) // coupon, maturity and frequency are required
+	freq := api.InstrumentCreateCouponFreqN12
+	maturity := openapi_types.Date{Time: time.Date(2027, 2, 15, 0, 0, 0, 0, time.UTC)}
+	ori, err := r.CreateInstrument(ctx, alice, api.InstrumentCreate{Exchange: api.SBN, Symbol: "ori025", CouponRate: str("6.25"), Maturity: &maturity, CouponFreq: &freq})
+	must(err)
+	if ori.Name != "ORI025" || ori.Currency != "IDR" || *ori.CouponRate != "6.25" || *ori.CouponFreq != 12 || !ori.Maturity.Time.Equal(maturity.Time) {
+		t.Fatalf("ori = %+v", ori)
+	}
+	_, err = r.CreateTrade(ctx, alice, api.TradeCreate{AccountId: aliceAcct, InstrumentId: ori.Id, Date: day, Side: api.Buy, Qty: "5000000", Price: "1"})
+	must(err)
+	hs, _ = r.ListHoldings(ctx, alice)
+	var bond *api.Holding
+	for i := range hs {
+		if hs[i].Instrument.Id == ori.Id {
+			bond = &hs[i]
+		}
+	}
+	if bond == nil || *bond.ValueMinor != 5000000 || bond.Instrument.CouponRate == nil {
+		t.Fatalf("bond holding = %+v", bond)
+	}
+	_, err = r.CreateTrade(ctx, bob, api.TradeCreate{AccountId: bobAcct, InstrumentId: ori.Id, Date: day, Side: api.Buy, Qty: "1", Price: "1"})
+	wantErr(err, ErrNotFound)
+	_, err = r.SetPrice(ctx, alice, ori.Id, api.PriceCreate{Date: day, Close: "1.015"})
+	must(err) // the owner can mark an FR-style bond to market
+
+	// Coupons: bought 2026-12-01 (5,000,000 face), added 2026-11-01. Due by
+	// 2027-03-01: 12-15, 01-15, 02-15 (11-15 predates the buy). Net of 10% tax:
+	// 5,000,000 × 6.25% / 12 = 26,042 gross → 23,438 net.
+	_, err = pool.Exec(ctx, `UPDATE instruments SET created_at = '2026-11-01' WHERE id = $1`, ori.Id)
+	must(err)
+	now := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	posted, err := r.PostCoupons(ctx, now)
+	must(err)
+	again, err := r.PostCoupons(ctx, now)
+	must(err)
+	var sum, cnt int64
+	must(pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_minor), 0), count(*) FROM transactions t
+		JOIN categories c ON c.id = t.category_id WHERE t.user_id = $1 AND c.name = 'Coupons'`, alice).Scan(&sum, &cnt))
+	if posted != 3 || again != 0 || cnt != 3 || sum != 3*23438 {
+		t.Fatalf("coupons posted %d then %d; %d rows summing %d", posted, again, cnt, sum)
+	}
+	// A buy recorded later but dated before 11-15 still earns that coupon.
+	_, err = r.CreateTrade(ctx, alice, api.TradeCreate{AccountId: aliceAcct, InstrumentId: ori.Id,
+		Date: openapi_types.Date{Time: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)}, Side: api.Buy, Qty: "1000000", Price: "1"})
+	must(err)
+	if late, err := r.PostCoupons(ctx, now); err != nil || late != 1 {
+		t.Fatalf("late buy posted %d, %v", late, err)
+	}
 }

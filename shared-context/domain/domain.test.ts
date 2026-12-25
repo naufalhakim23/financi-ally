@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { convert, rateCaption, rateFor, type RateTable } from "./fx";
 import { format, scale, toMinor } from "./money";
+import { couponSchedule } from "./sbn";
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -82,3 +83,27 @@ describe("fx", () => {
 
 // ── ledger ──────────────────────────────────────────────────────────────────
 
+
+// ── sbn ─────────────────────────────────────────────────────────────────────
+
+describe("couponSchedule", () => {
+  it("pays monthly up to and including maturity", () => {
+    // ORI: 6.25% on 12,000,000 → 62,500 a month.
+    const c = couponSchedule("2027-02-15", 12, 6.25, 12_000_000, "2026-12-25");
+    expect(c).toEqual([
+      { date: "2027-01-15", amountMinor: 62_500 },
+      { date: "2027-02-15", amountMinor: 62_500 },
+    ]);
+  });
+
+  it("steps semiannually and clamps month ends", () => {
+    const c = couponSchedule("2030-08-31", 2, 7, 1_000_000, "2029-01-01");
+    expect(c.map((x) => x.date)).toEqual(["2029-02-28", "2029-08-31", "2030-02-28", "2030-08-31"]);
+    expect(c[0]!.amountMinor).toBe(35_000);
+  });
+
+  it("is empty once matured and honours max", () => {
+    expect(couponSchedule("2026-01-15", 12, 6, 1_000_000, "2026-01-15")).toEqual([]);
+    expect(couponSchedule("2030-01-15", 12, 6, 1_000_000, "2026-01-01", 3)).toHaveLength(3);
+  });
+});

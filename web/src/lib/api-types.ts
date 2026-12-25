@@ -707,10 +707,10 @@ export interface components {
             note?: string;
         };
         /**
-         * @description MANUAL instruments are private to you and priced by hand
+         * @description MANUAL and SBN instruments are private to you and priced by hand
          * @enum {string}
          */
-        Exchange: "IDX" | "US" | "CRYPTO" | "MANUAL";
+        Exchange: "IDX" | "US" | "CRYPTO" | "MANUAL" | "SBN";
         /** @description non-negative decimal as a string, e.g. "0.0025" or "9875" */
         Decimal: string;
         Instrument: {
@@ -721,6 +721,18 @@ export interface components {
             symbol: string;
             name: string;
             currency: string;
+            /** @description SBN only, % a year, e.g. "6.25" */
+            coupon_rate?: components["schemas"]["Decimal"];
+            /**
+             * Format: date
+             * @description SBN only
+             */
+            maturity?: string;
+            /**
+             * @description SBN only, coupons a year (ORI/SBR/ST 12, FR 2)
+             * @enum {integer}
+             */
+            coupon_freq?: 1 | 2 | 4 | 12;
         };
         InstrumentList: {
             instruments: components["schemas"]["Instrument"][];
@@ -728,10 +740,22 @@ export interface components {
         InstrumentCreate: {
             exchange: components["schemas"]["Exchange"];
             symbol: string;
-            /** @description required for MANUAL; looked up otherwise */
+            /** @description required for MANUAL and SBN; looked up otherwise */
             name?: string;
-            /** @description required for MANUAL; looked up otherwise */
+            /** @description required for MANUAL and SBN; looked up otherwise */
             currency?: string;
+            /** @description required for SBN, % a year, e.g. "6.25" */
+            coupon_rate?: components["schemas"]["Decimal"];
+            /**
+             * Format: date
+             * @description required for SBN
+             */
+            maturity?: string;
+            /**
+             * @description required for SBN, coupons a year (ORI/SBR/ST 12, FR 2)
+             * @enum {integer}
+             */
+            coupon_freq?: 1 | 2 | 4 | 12;
         };
         Price: {
             /** Format: uuid */

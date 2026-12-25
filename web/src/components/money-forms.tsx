@@ -18,6 +18,7 @@ import {
   useInstruments,
   useMoneyMutation,
 } from "@/lib/money";
+import { LOT, usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 // ponytail: native <select> instead of the radix Select; it is keyboard- and
@@ -358,6 +359,9 @@ export function TradeDialog({
   const [symbol, setSymbol] = useState("");
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("IDR");
+  const [coupon, setCoupon] = useState("");
+  const [maturity, setMaturity] = useState("");
+  const [freq, setFreq] = useState<1 | 2 | 4 | 12>(12);
   const [accountId, setAccountId] = useState("");
   const [date, setDate] = useState(today);
   const [qty, setQty] = useState("");
@@ -367,14 +371,20 @@ export function TradeDialog({
 
   const adding = pick === NEW || instruments.length === 0;
   const inst = adding ? undefined : (instruments.find((i) => i.id === pick) ?? instruments[0]);
-  const cur = inst?.currency ?? (exchange === "MANUAL" ? currency.toUpperCase() : exchange === "IDX" ? "IDR" : "USD");
+  const bond = inst ? inst.exchange === "SBN" : exchange === "SBN";
+  const cur = inst?.currency ?? (exchange === "MANUAL" ? currency.toUpperCase() : exchange === "US" || exchange === "CRYPTO" ? "USD" : "IDR");
   // Brokerage and wallet accounts first: that's where positions usually sit.
   const sorted = [...accounts].sort(
     (a, b) => Number(!["brokerage", "crypto_wallet"].includes(a.kind)) - Number(!["brokerage", "crypto_wallet"].includes(b.kind)),
   );
   const account = sorted.find((a) => a.id === accountId) ?? sorted[0];
+  const lots = usePrefs().idxUnit === "lots" && (inst?.exchange ?? exchange) === "IDX";
   const q = parseDecimal(qty);
-  const p = price.trim() === "0" ? "0" : parseDecimal(price);
+  // Stored in shares; in lots mode the box takes lots of 100.
+  const shares = q && lots ? String(Number(q) * LOT) : q;
+  // A bond's price is per 1 IDR of face value; blank means bought at par.
+  const p = bond && !price.trim() ? "1" : price.trim() === "0" ? "0" : parseDecimal(price);
+  const rate = parseDecimal(coupon) ?? (coupon.trim() === "0" ? "0" : null);
   const f = fee.trim() ? parseAmount(cur, fee) : { minor: 0, error: null };
 
   const reset = () => {
@@ -395,8 +405,9 @@ export function TradeDialog({
         target = await authedApi.createInstrument({
           exchange,
           symbol: symbol.trim(),
-          name: manual ? name.trim() : undefined,
+          name: manual || bond ? name.trim() || undefined : undefined,
           currency: manual ? currency.trim() : undefined,
+          ...(bond ? { coupon_rate: rate!, maturity, coupon_freq: freq } : {}),
         });
         setPick(target.id); // a failed trade below keeps the new instrument picked
       }
@@ -405,7 +416,7 @@ export function TradeDialog({
         instrument_id: target.id,
         date,
         side,
-        qty: q!,
+        qty: shares!,
         price: p!,
         fee_minor: f.minor ?? 0,
         note: note.trim() || undefined,
@@ -420,8 +431,11 @@ export function TradeDialog({
     !p ||
     f.minor === null ||
     !date ||
-    (adding && (!symbol.trim() || (exchange === "MANUAL" && (!name.trim() || !/^[a-z]{3}$/i.test(currency.trim())))));
-  const total = q && p ? Number(q) * Number(p) : null;
+    (adding &&
+      (!symbol.trim() ||
+        (exchange === "MANUAL" && (!name.trim() || !/^[a-z]{3}$/i.test(currency.trim()))) ||
+        (exchange === "SBN" && (rate === null || !maturity))));
+  const total = shares && p ? Number(shares) * Number(p) : null;
 
   return (
     <FormDialog
@@ -455,12 +469,23 @@ export function TradeDialog({
               label="Symbol"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value)}
-              placeholder={{ IDX: "BBCA", US: "AAPL", CRYPTO: "BTC", MANUAL: "SUCOR-MM" }[exchange]}
+              placeholder={{ IDX: "BBCA", US: "AAPL", CRYPTO: "BTC", MANUAL: "SUCOR-MM", SBN: "ORI025" }[exchange]}
               autoFocus
               className="font-mono"
             />
           </div>
-          {exchange === "MANUAL" ? (
+          {exchange === "SBN" ? (
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Coupon % a year" inputMode="decimal" value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="6.25" className="font-mono" />
+              <Field label="Maturity" type="date" value={maturity} onChange={(e) => setMaturity(e.target.value)} />
+              <SelectField label="Coupons" value={freq} onChange={(e) => setFreq(Number(e.target.value) as 1 | 2 | 4 | 12)}>
+                <option value={12}>Monthly</option>
+                <option value={4}>Quarterly</option>
+                <option value={2}>Twice a year</option>
+                <option value={1}>Yearly</option>
+              </SelectField>
+            </div>
+          ) : exchange === "MANUAL" ? (
             <div className="grid grid-cols-[1fr_6rem] gap-3">
               <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sucorinvest Money Market" />
               <Field label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={3} className="font-mono" />
@@ -481,8 +506,22 @@ export function TradeDialog({
         <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       <div className="grid grid-cols-3 gap-3">
-        <Field label="Quantity" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} className="font-mono" hint="Shares, not lots" />
-        <Field label={`Price (${cur})`} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className="font-mono" />
+        <Field
+          label={bond ? "Face value (IDR)" : lots ? "Lots" : "Quantity"}
+          inputMode="decimal"
+          value={qty}
+          onChange={(e) => setQty(e.target.value)}
+          className="font-mono"
+          hint={bond ? undefined : lots ? `1 lot = ${LOT} shares` : (inst?.exchange ?? exchange) === "IDX" ? "Shares (lots: see Settings)" : undefined}
+        />
+        <Field
+          label={bond ? "Price per 1 IDR" : `Price (${cur})`}
+          inputMode="decimal"
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          placeholder={bond ? "1" : undefined}
+          className="font-mono"
+        />
         <Field label="Fee" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} error={f.error} placeholder="0" className="font-mono" />
       </div>
       {total !== null ? (

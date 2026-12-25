@@ -23,7 +23,11 @@ export const EXCHANGE_LABEL: Record<Exchange, string> = {
   US: "US stock",
   CRYPTO: "Crypto",
   MANUAL: "Manual (price it yourself)",
+  SBN: "SBN (ORI, SBR, ST, FR)",
 };
+
+/** MANUAL and SBN instruments are the user's own; only they can price them. */
+export const ownPriced = (e: Exchange) => e === "MANUAL" || e === "SBN";
 
 /** Overview's allocation buckets: account kinds plus everything held. */
 export type Bucket = AccountKind | "holdings";

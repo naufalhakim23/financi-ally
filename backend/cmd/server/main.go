@@ -16,17 +16,11 @@ import (
 
 	"github.com/naufalhakim23/financi-ally/backend/api"
 	"github.com/naufalhakim23/financi-ally/backend/internal/auth"
-	"github.com/naufalhakim23/financi-ally/backend/internal/budget"
 	"github.com/naufalhakim23/financi-ally/backend/internal/config"
 	"github.com/naufalhakim23/financi-ally/backend/internal/db"
 	"github.com/naufalhakim23/financi-ally/backend/internal/fx"
 	"github.com/naufalhakim23/financi-ally/backend/internal/handler"
-	"github.com/naufalhakim23/financi-ally/backend/internal/household"
-	"github.com/naufalhakim23/financi-ally/backend/internal/ledger"
 	"github.com/naufalhakim23/financi-ally/backend/internal/mail"
-	"github.com/naufalhakim23/financi-ally/backend/internal/recurring"
-	"github.com/naufalhakim23/financi-ally/backend/internal/reporting"
-	syncpkg "github.com/naufalhakim23/financi-ally/backend/internal/sync"
 )
 
 func main() {
@@ -71,35 +65,11 @@ func main() {
 	mailSvc := mail.New(mail.Config{APIKey: cfg.Mail.APIKey, From: cfg.Mail.From, Mock: cfg.Mail.Mock})
 	svc := auth.NewService(repo, jwtSvc, googleSvc, mailSvc, cfg.Auth.RefreshTokenTTL, cfg.Auth.BaseCurrencyDefault)
 
-	// Ledger wiring: repo → service → handler.
-	ledgerRepo := ledger.NewRepo(pool.Pool)
-	ledgerSvc := ledger.NewService(ledgerRepo)
-
-	// Budget + sync wiring. Budget validates against the ledger; sync reuses
-	// ledger.Post and budget.Set so pushed records can't bypass validation.
-	budgetSvc := budget.NewService(budget.NewRepo(pool.Pool), ledgerSvc)
-
 	// FX wiring: repo → service.
 	fxRepo := fx.NewRepo(pool.Pool)
 	fxSvc := fx.NewService(fxRepo)
 
-	// Reporting wiring: repo → service (depends on FX for normalization).
-	reportRepo := reporting.NewRepo(pool.Pool)
-	reportSvc := reporting.NewService(reportRepo, fxSvc)
-
-	// Recurring wiring: repo → service (depends on ledger for posting entries).
-	recRepo := recurring.NewRepo(pool.Pool)
-	recSvc := recurring.NewService(recRepo, ledgerSvc, cfg.Recurring.Location)
-
-	// Sync reuses ledger.Post, budget.Set and the recurring service so pushed
-	// records can't bypass the validation the REST path enforces.
-	syncSvc := syncpkg.NewService(syncpkg.NewRepo(pool.Pool), ledgerSvc, budgetSvc, recSvc)
-
-	// Household wiring: ledgers, membership and join codes. Also the middleware
-	// dependency that turns an authenticated user into an active ledger.
-	householdSvc := household.NewService(household.NewRepo(pool.Pool))
-
-	serverImpl := handler.NewServerImpl(pool, svc, ledgerSvc, budgetSvc, syncSvc, fxSvc, reportSvc, recSvc, householdSvc)
+	serverImpl := handler.NewServerImpl(pool, svc, fxSvc)
 
 	// Strict-server error handlers emit our JSON Error shape instead of plain
 	// text, and never leak internal error strings to clients.
@@ -136,7 +106,6 @@ func main() {
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(handler.ClosedRegistration(cfg.Auth.RegistrationOpen))
 	r.Use(handler.AuthInject(jwtSvc))        // verify + inject principal (best-effort, all routes)
-	r.Use(handler.LedgerScope(householdSvc)) // resolve the active book onto the principal
 	r.Use(validator)                         // schema validation + enforce bearerAuth on protected routes
 	r.Mount("/", api.Handler(strict))
 
@@ -155,38 +124,9 @@ func main() {
 		}
 	}()
 
-	// Recurring scheduler: sweep due rules on an interval and materialize their
-	// entries. Runs in a background goroutine so it doesn't block shutdown.
-	// Posting is idempotent per (rule, occurrence date), so an extra sweep — or
-	// a second replica running its own — can't double-post.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if cfg.Recurring.Enabled {
-		go func() {
-			slog.Info("recurring scheduler started",
-				"interval", cfg.Recurring.Interval, "tz", cfg.Recurring.Location.String())
-			ticker := time.NewTicker(cfg.Recurring.Interval)
-			defer ticker.Stop()
-			// Run once on startup to catch rules due during downtime.
-			materializeDue(ctx, recSvc)
-			for {
-				select {
-				case <-ticker.C:
-					materializeDue(ctx, recSvc)
-				case <-ctx.Done():
-					slog.Info("recurring scheduler stopped")
-					return
-				}
-			}
-		}()
-	}
-
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-
-	// Cancel the background context first so the scheduler goroutine stops.
-	cancel()
 
 	slog.Info("shutting down server")
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -196,14 +136,6 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("server exited")
-}
-
-// materializeDue wraps the recurring service's MaterializeDue with logging so
-// the scheduler goroutine in main doesn't need to handle errors inline.
-func materializeDue(ctx context.Context, recSvc *recurring.Service) {
-	if _, err := recSvc.MaterializeDue(ctx); err != nil {
-		slog.Error("recurring materialize", "err", err)
-	}
 }
 
 // writeStrictError writes a JSON Error body for the strict-server fallback

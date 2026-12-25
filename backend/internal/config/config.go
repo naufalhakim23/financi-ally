@@ -19,7 +19,6 @@ type Config struct {
 	Auth      AuthConfig
 	Google    GoogleOAuthConfig
 	FX        FXConfig
-	Recurring RecurringConfig
 	Mail      MailConfig
 }
 
@@ -29,19 +28,6 @@ type MailConfig struct {
 	APIKey string
 	From   string
 	Mock   bool
-}
-
-// RecurringConfig holds the M6 scheduler settings. Location is the timezone the
-// scheduler resolves occurrence dates in — "the 1st of the month" is a calendar
-// question, so it must not silently follow the host's zone.
-//
-// ponytail: one server-wide zone, not per-user. Per-user timezones need a
-// users.timezone column and a per-user sweep; add that when the product serves
-// more than one region.
-type RecurringConfig struct {
-	Enabled  bool
-	Interval time.Duration
-	Location *time.Location
 }
 
 // FXConfig holds foreign-exchange settings.
@@ -109,7 +95,7 @@ func Load() (*Config, error) {
 			Environment: getEnv("ENVIRONMENT", "development"),
 		},
 		Database: DatabaseConfig{
-			URL:          getEnv("DATABASE_URL", "postgres://financially:financially@localhost:5433/financially?sslmode=disable"),
+			URL:          getEnv("DATABASE_URL", "postgres://financially:financially@localhost:5434/financially?sslmode=disable"),
 			MaxOpenConns: getEnvInt("DB_MAX_OPEN_CONNS", 25),
 			MaxIdleConns: getEnvInt("DB_MAX_IDLE_CONNS", 5),
 			ConnMaxIdle:  getEnv("DB_CONN_MAX_IDLE", "5m"),
@@ -137,11 +123,6 @@ func Load() (*Config, error) {
 			APIKey: getEnv("RESEND_API_KEY", ""),
 			From:   getEnv("MAIL_FROM", "Financi-Ally <onboarding@resend.dev>"),
 			Mock:   getEnvBool("MAIL_MOCK", false),
-		},
-		Recurring: RecurringConfig{
-			Enabled:  getEnvBool("RECURRING_ENABLED", true),
-			Interval: getEnvDuration("RECURRING_INTERVAL", 15*time.Minute),
-			Location: getEnvLocation("RECURRING_TZ", time.UTC),
 		},
 	}
 
@@ -181,18 +162,6 @@ func getEnvBool(key string, defaultVal bool) bool {
 	if v := os.Getenv(key); v != "" {
 		if b, err := strconv.ParseBool(v); err == nil {
 			return b
-		}
-	}
-	return defaultVal
-}
-
-// getEnvLocation resolves an IANA zone name. An unparseable zone falls back to
-// the default rather than failing the boot — a mistyped zone shouldn't take the
-// API down, and the scheduler still runs on a well-defined calendar.
-func getEnvLocation(key string, defaultVal *time.Location) *time.Location {
-	if v := os.Getenv(key); v != "" {
-		if loc, err := time.LoadLocation(v); err == nil {
-			return loc
 		}
 	}
 	return defaultVal

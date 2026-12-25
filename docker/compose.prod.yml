@@ -44,7 +44,6 @@ services:
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
       # The scheduler resolves calendar dates in this zone, not the host's.
-      RECURRING_TZ: ${RECURRING_TZ:-Asia/Jakarta}
     networks:
       default:
         aliases:

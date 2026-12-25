@@ -15,11 +15,23 @@ CORS preflights and CSRF tokens both come back.
 
 ## Prerequisites
 
-- A box with Docker Engine and the compose plugin.
-- A DNS A record pointing your hostname at it, **before first boot**: Caddy
-  provisions TLS over the ACME HTTP challenge, which arrives on port 80.
-- Ports 80 and 443 open. Nothing else needs to be: Postgres and the API publish
-  no ports and are reachable only over the compose network.
+Get these before the first deploy:
+
+- [ ] **A VPS** with Docker Engine and the compose plugin (or Kiri, which
+      speaks the same commands). 1 vCPU and 1–2 GB RAM is enough.
+- [ ] **A domain**, with a DNS A record pointing your hostname at the VPS,
+      **before first boot**: Caddy provisions TLS over the ACME HTTP challenge,
+      which arrives on port 80.
+- [ ] **Ports 80 and 443 open.** Nothing else needs to be: Postgres and the API
+      publish no ports and are reachable only over the compose network.
+- [ ] **A Resend account** with your domain verified (the DNS records Resend
+      gives you), and an API key for `RESEND_API_KEY`. `MAIL_FROM` must use that
+      domain. Without it new users never get their sign-up code, so don't set
+      `REGISTRATION_OPEN=true` until this is done.
+- [ ] **A backup bucket** on Cloudflare R2 or Backblaze B2 (both have free
+      tiers), plus `rclone` on the VPS configured with it. The remote name goes
+      in `BACKUP_REMOTE`; see [Backups](#backups).
+- [ ] *Optional:* Google OAuth client id and secret, if you want Google sign-in.
 
 ## First deploy
 

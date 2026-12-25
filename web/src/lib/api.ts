@@ -192,6 +192,8 @@ export const api = {
 
 export const authedApi = {
   me: () => authed(() => client.GET("/auth/me")),
+  verifyEmail: (code: string) => authed(() => client.POST("/auth/email/verify", { body: { code } })),
+  resendVerification: () => authed(() => client.POST("/auth/email/resend")),
 
   // Empty body: the server revokes the token from the cookie and clears it.
   logout: () => authed(() => client.POST("/auth/logout", { body: {} })),

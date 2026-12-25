@@ -46,7 +46,9 @@ export function LoginRoute() {
       setFailure(
         err instanceof HTTPError && err.status === 401
           ? "That email and password don't match."
-          : "Couldn't sign in. Check your connection and try again.",
+          : err instanceof HTTPError && err.status === 429
+            ? "Too many attempts. Wait a minute and try again."
+            : "Couldn't sign in. Check your connection and try again.",
       );
     } finally {
       setBusy(false);

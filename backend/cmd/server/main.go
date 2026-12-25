@@ -73,8 +73,8 @@ func main() {
 	serverImpl := handler.NewServerImpl(pool, svc, fxSvc)
 
 	// Hourly jobs, idempotent, so a tick at boot plus hourly covers restarts:
-	// SBN coupons post as income on their payment date, and publisher news is
-	// filed under the IDX stocks people hold.
+	// SBN coupons post as income on their payment date, FX and prices refresh,
+	// and publisher news is filed under the IDX stocks people hold.
 	// ponytail: in-process ticker; move to the V5 cron if we run >1 replica.
 	go func() {
 		coupons := holdings.NewRepo(pool.Pool, nil)
@@ -84,6 +84,16 @@ func main() {
 				slog.Error("post coupons", "err", err)
 			} else if n > 0 {
 				slog.Info("posted coupons", "count", n)
+			}
+			// FX and prices refresh here so no user has to press a button and
+			// no external cron needs a token. Both are idempotent upserts.
+			if err := fxSvc.RefreshDaily(context.Background(), []string{"EUR", "USD", "IDR"}); err != nil {
+				slog.Warn("refresh fx", "err", err)
+			}
+			if n, failed, err := news.RefreshPrices(context.Background()); err != nil {
+				slog.Warn("refresh prices", "err", err)
+			} else {
+				slog.Info("refreshed prices", "count", n, "failed", failed)
 			}
 			// Publisher feeds only hold a day or two of news, so collect hourly.
 			if n, err := news.CollectFeedNews(context.Background()); err != nil {
@@ -129,6 +139,10 @@ func main() {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(handler.ClosedRegistration(cfg.Auth.RegistrationOpen))
+	// Unauthenticated endpoints that cost argon2 or send email. Ten a minute per
+	// IP is well above a person mistyping and far below a guessing script.
+	r.Use(handler.RateLimit(10, time.Minute, "/auth/login", "/auth/register", "/auth/google",
+		"/auth/password/forgot", "/auth/password/reset", "/auth/email/verify", "/auth/email/resend"))
 	r.Use(handler.AuthInject(jwtSvc)) // verify + inject principal (best-effort, all routes)
 	r.Use(validator)                  // schema validation + enforce bearerAuth on protected routes
 	r.Mount("/", api.Handler(strict))

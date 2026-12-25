@@ -12,6 +12,7 @@ import { LandingRoute } from "@/routes/landing";
 import { LoginRoute } from "@/routes/login";
 import { RegisterRoute } from "@/routes/register";
 import { ResetPasswordRoute } from "@/routes/reset-password";
+import { VerifyEmailRoute } from "@/routes/verify-email";
 
 // The signed-in screens (and lightweight-charts with them) load on first use,
 // so the landing page and sign-in stay small.
@@ -34,6 +35,7 @@ export default function App() {
               <Route path="/register" element={<RegisterRoute />} />
               <Route path="/forgot-password" element={<ForgotPasswordRoute />} />
               <Route path="/reset-password" element={<ResetPasswordRoute />} />
+              <Route path="/verify-email" element={<VerifyEmailRoute />} />
               <Route path="/app" element={<AppLayout />}>
                 <Route index element={<OverviewRoute />} />
                 <Route path="accounts" element={<AccountsRoute />} />

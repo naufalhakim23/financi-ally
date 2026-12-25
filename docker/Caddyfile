@@ -20,7 +20,12 @@
 	# what the *browser* sees, so it stays /api/auth, WEB_COOKIE_PATH exists
 	# for exactly this mismatch.
 	handle_path /api/* {
-		reverse_proxy {$API_UPSTREAM:backend:8080}
+		reverse_proxy {$API_UPSTREAM:backend:8080} {
+			# The backend rate-limits by client IP (chi RealIP reads True-Client-IP,
+			# then X-Real-IP). Overwrite both so a client can't choose its own.
+			header_up -True-Client-IP
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle {

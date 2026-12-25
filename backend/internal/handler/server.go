@@ -13,6 +13,7 @@ import (
 	"github.com/naufalhakim23/financi-ally/backend/api"
 	"github.com/naufalhakim23/financi-ally/backend/internal/auth"
 	"github.com/naufalhakim23/financi-ally/backend/internal/db"
+	"github.com/naufalhakim23/financi-ally/backend/internal/finance"
 	"github.com/naufalhakim23/financi-ally/backend/internal/fx"
 )
 
@@ -21,11 +22,12 @@ type ServerImpl struct {
 	db    *db.Pool
 	svc   *auth.Service
 	fxSvc *fx.Service
+	fin   *finance.Repo
 }
 
 // NewServerImpl wires the handler with its dependencies.
 func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service) *ServerImpl {
-	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc}
+	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, fin: finance.NewRepo(pool.Pool)}
 }
 
 // Compile-time interface satisfaction; breaks at build if the generated
@@ -220,7 +222,7 @@ func toAPIAuth(sess *auth.Session) (api.AuthResponse, error) {
 	}, nil
 }
 
-// --- ledger handlers -------------------------------------------------------
+// --- fx handlers -------------------------------------------------------
 
 // ListFxRates returns available FX rates for the latest loaded day.
 func (s *ServerImpl) ListFxRates(ctx context.Context, _ api.ListFxRatesRequestObject) (api.ListFxRatesResponseObject, error) {
@@ -261,7 +263,13 @@ func (s *ServerImpl) ListFxRates(ctx context.Context, _ api.ListFxRatesRequestOb
 			}
 		}
 	}
-	return api.ListFxRates200JSONResponse(api.FxRateList{Rates: rates, AsOf: openapi_types.Date{Time: time.Now()}}), nil
+	// as_of is the day the rates are from, not today: the UI shows it as the
+	// staleness of every converted figure.
+	asOf := latestDay
+	if asOf.IsZero() {
+		asOf = time.Now()
+	}
+	return api.ListFxRates200JSONResponse(api.FxRateList{Rates: rates, AsOf: openapi_types.Date{Time: asOf}}), nil
 }
 
 // RefreshFxRates triggers a manual FX rate refresh.

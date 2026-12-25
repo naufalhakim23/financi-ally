@@ -3,11 +3,11 @@
 Net worth and portfolio tracker: cash in many currencies, IDX and US stocks, SBN
 bonds and crypto, with news for what you hold. Multi-user, every row scoped to
 one user. Go (chi + oapi-codegen + pgx) backend + Vite React web client with the
-Orca look. v1 (double-entry ledger, offline mobile, shared books) lives on `main`.
+Orca look. v1 (double-entry ledger, offline mobile, shared books) is recoverable from `0bb8b41`.
 
 > Plan: `agent-memory/plans/financi-ally/v2.md`. Decision log: `docs/decision_logs/0017-v2-reset.md`.
-> Status: **V0 scaffold**: auth + FX kept, everything else removed, Orca shell with
-> Overview / Accounts / Holdings / Settings placeholders.
+> Status: **V1 money**: accounts, categories, signed transactions, transfers, and net
+> worth in the base currency on Overview. Holdings is still a placeholder (V2).
 
 ## Repo map
 
@@ -138,7 +138,7 @@ once, run `make generate-contract`, both sides update.
 ## Roadmap (v2)
 
 - **V0** ✅ scaffold: v1 ledger/sync/books/budgets/recurring/mobile removed, fresh baseline migration, Orca shell
-- **V1** money: accounts, categories, signed transactions, transfers, net worth (cash + FX)
+- **V1** ✅ money: accounts, categories, signed transactions, transfers, net worth (cash + FX)
 - **V2** holdings: instruments, trades, positions, Yahoo + CoinGecko + manual prices
 - **V3** SBN: face-value valuation, coupon schedule
 - **V4** news: Google News RSS per held instrument

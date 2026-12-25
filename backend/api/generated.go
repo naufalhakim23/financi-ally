@@ -23,6 +23,60 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AccountKind.
+const (
+	Bank         AccountKind = "bank"
+	Brokerage    AccountKind = "brokerage"
+	Cash         AccountKind = "cash"
+	CreditCard   AccountKind = "credit_card"
+	CryptoWallet AccountKind = "crypto_wallet"
+	Ewallet      AccountKind = "ewallet"
+	Loan         AccountKind = "loan"
+	Other        AccountKind = "other"
+)
+
+// Valid indicates whether the value is a known member of the AccountKind enum.
+func (e AccountKind) Valid() bool {
+	switch e {
+	case Bank:
+		return true
+	case Brokerage:
+		return true
+	case Cash:
+		return true
+	case CreditCard:
+		return true
+	case CryptoWallet:
+		return true
+	case Ewallet:
+		return true
+	case Loan:
+		return true
+	case Other:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CategoryKind.
+const (
+	Expense CategoryKind = "expense"
+	Income  CategoryKind = "income"
+)
+
+// Valid indicates whether the value is a known member of the CategoryKind enum.
+func (e CategoryKind) Valid() bool {
+	switch e {
+	case Expense:
+		return true
+	case Income:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatusDb.
 const (
 	Down HealthStatusDb = "down"
@@ -41,6 +95,48 @@ func (e HealthStatusDb) Valid() bool {
 	}
 }
 
+// Account defines model for Account.
+type Account struct {
+	Archived bool `json:"archived"`
+
+	// BalanceMinor opening balance + every transaction, signed, in the account currency
+	BalanceMinor int64     `json:"balance_minor"`
+	CreatedAt    time.Time `json:"created_at"`
+
+	// Currency Example: IDR
+	Currency string             `json:"currency"`
+	Id       openapi_types.UUID `json:"id"`
+	Kind     AccountKind        `json:"kind"`
+	Name     string             `json:"name"`
+
+	// OpeningBalanceMinor signed minor units; negative for what you owe
+	OpeningBalanceMinor int64 `json:"opening_balance_minor"`
+}
+
+// AccountCreate defines model for AccountCreate.
+type AccountCreate struct {
+	Currency            string      `json:"currency"`
+	Kind                AccountKind `json:"kind"`
+	Name                string      `json:"name"`
+	OpeningBalanceMinor *int64      `json:"opening_balance_minor,omitempty"`
+}
+
+// AccountKind defines model for AccountKind.
+type AccountKind string
+
+// AccountList defines model for AccountList.
+type AccountList struct {
+	Accounts []Account `json:"accounts"`
+}
+
+// AccountUpdate defines model for AccountUpdate.
+type AccountUpdate struct {
+	Archived            *bool        `json:"archived,omitempty"`
+	Kind                *AccountKind `json:"kind,omitempty"`
+	Name                *string      `json:"name,omitempty"`
+	OpeningBalanceMinor *int64       `json:"opening_balance_minor,omitempty"`
+}
+
 // AuthResponse defines model for AuthResponse.
 type AuthResponse struct {
 	// AccessToken short-lived HS256 JWT; send as `Authorization: Bearer <token>`
@@ -49,6 +145,27 @@ type AuthResponse struct {
 	// RefreshToken single-use opaque token; rotate via /auth/refresh
 	RefreshToken string `json:"refresh_token"`
 	User         User   `json:"user"`
+}
+
+// Category defines model for Category.
+type Category struct {
+	Id   openapi_types.UUID `json:"id"`
+	Kind CategoryKind       `json:"kind"`
+	Name string             `json:"name"`
+}
+
+// CategoryCreate defines model for CategoryCreate.
+type CategoryCreate struct {
+	Kind CategoryKind `json:"kind"`
+	Name string       `json:"name"`
+}
+
+// CategoryKind defines model for CategoryKind.
+type CategoryKind string
+
+// CategoryList defines model for CategoryList.
+type CategoryList struct {
+	Categories []Category `json:"categories"`
 }
 
 // Error defines model for Error.
@@ -156,6 +273,50 @@ type ResetPasswordRequest struct {
 	Password string              `json:"password"`
 }
 
+// Transaction defines model for Transaction.
+type Transaction struct {
+	AccountId openapi_types.UUID `json:"account_id"`
+
+	// AmountMinor signed minor units in the account currency; + in, - out
+	AmountMinor int64               `json:"amount_minor"`
+	CategoryId  *openapi_types.UUID `json:"category_id,omitempty"`
+	Date        openapi_types.Date  `json:"date"`
+	Id          openapi_types.UUID  `json:"id"`
+	Note        string              `json:"note"`
+
+	// TransferId set on both legs of a transfer
+	TransferId *openapi_types.UUID `json:"transfer_id,omitempty"`
+}
+
+// TransactionCreate defines model for TransactionCreate.
+type TransactionCreate struct {
+	AccountId openapi_types.UUID `json:"account_id"`
+
+	// AmountMinor signed, non-zero
+	AmountMinor int64               `json:"amount_minor"`
+	CategoryId  *openapi_types.UUID `json:"category_id,omitempty"`
+	Date        openapi_types.Date  `json:"date"`
+	Note        *string             `json:"note,omitempty"`
+}
+
+// TransactionList defines model for TransactionList.
+type TransactionList struct {
+	Transactions []Transaction `json:"transactions"`
+}
+
+// TransferCreate defines model for TransferCreate.
+type TransferCreate struct {
+	// AmountMinor positive, in the from-account currency
+	AmountMinor   int64              `json:"amount_minor"`
+	Date          openapi_types.Date `json:"date"`
+	FromAccountId openapi_types.UUID `json:"from_account_id"`
+	Note          *string            `json:"note,omitempty"`
+	ToAccountId   openapi_types.UUID `json:"to_account_id"`
+
+	// ToAmountMinor positive, in the to-account currency; required when the currencies differ
+	ToAmountMinor *int64 `json:"to_amount_minor,omitempty"`
+}
+
 // User defines model for User.
 type User struct {
 	// BaseCurrency ISO 4217 currency code
@@ -172,6 +333,18 @@ type GetFxRateParams struct {
 	// AsOf optional as-of date (defaults to today)
 	AsOf *openapi_types.Date `form:"as_of,omitempty" json:"as_of,omitempty"`
 }
+
+// ListTransactionsParams defines parameters for ListTransactions.
+type ListTransactionsParams struct {
+	AccountId *openapi_types.UUID `form:"account_id,omitempty" json:"account_id,omitempty"`
+	Limit     *int                `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CreateAccountJSONRequestBody defines body for CreateAccount for application/json ContentType.
+type CreateAccountJSONRequestBody = AccountCreate
+
+// UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONRequestBody = AccountUpdate
 
 // GoogleAuthJSONRequestBody defines body for GoogleAuth for application/json ContentType.
 type GoogleAuthJSONRequestBody = GoogleRequest
@@ -194,8 +367,29 @@ type RefreshJSONRequestBody = RefreshRequest
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
 
+// CreateCategoryJSONRequestBody defines body for CreateCategory for application/json ContentType.
+type CreateCategoryJSONRequestBody = CategoryCreate
+
+// CreateTransactionJSONRequestBody defines body for CreateTransaction for application/json ContentType.
+type CreateTransactionJSONRequestBody = TransactionCreate
+
+// CreateTransferJSONRequestBody defines body for CreateTransfer for application/json ContentType.
+type CreateTransferJSONRequestBody = TransferCreate
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAccounts List my accounts with their current balance
+	// (GET /accounts)
+	ListAccounts(w http.ResponseWriter, r *http.Request)
+	// CreateAccount Create an account
+	// (POST /accounts)
+	CreateAccount(w http.ResponseWriter, r *http.Request)
+	// DeleteAccount Delete an account that has no transactions (archive it otherwise)
+	// (DELETE /accounts/{id})
+	DeleteAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UpdateAccount Rename, re-kind, re-open or archive an account
+	// (PATCH /accounts/{id})
+	UpdateAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GoogleAuth Exchange a Google authorization code for a session
 	// (POST /auth/google)
 	GoogleAuth(w http.ResponseWriter, r *http.Request)
@@ -220,6 +414,15 @@ type ServerInterface interface {
 	// Register Create a credential account and start a session
 	// (POST /auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
+	// ListCategories List my categories
+	// (GET /categories)
+	ListCategories(w http.ResponseWriter, r *http.Request)
+	// CreateCategory Create a category
+	// (POST /categories)
+	CreateCategory(w http.ResponseWriter, r *http.Request)
+	// DeleteCategory Delete a category; its transactions become uncategorized
+	// (DELETE /categories/{id})
+	DeleteCategory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListFxRates List available FX rates
 	// (GET /fx/rates)
 	ListFxRates(w http.ResponseWriter, r *http.Request)
@@ -232,11 +435,47 @@ type ServerInterface interface {
 	// GetHealthz Liveness + DB connectivity
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
+	// ListTransactions List my transactions, newest first
+	// (GET /transactions)
+	ListTransactions(w http.ResponseWriter, r *http.Request, params ListTransactionsParams)
+	// CreateTransaction Record income or spending on one account
+	// (POST /transactions)
+	CreateTransaction(w http.ResponseWriter, r *http.Request)
+	// DeleteTransaction Delete a transaction (both legs, if it is a transfer)
+	// (DELETE /transactions/{id})
+	DeleteTransaction(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// CreateTransfer Move money between two of my accounts
+	// (POST /transfers)
+	CreateTransfer(w http.ResponseWriter, r *http.Request)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// ListAccounts List my accounts with their current balance
+// (GET /accounts)
+func (_ Unimplemented) ListAccounts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAccount Create an account
+// (POST /accounts)
+func (_ Unimplemented) CreateAccount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAccount Delete an account that has no transactions (archive it otherwise)
+// (DELETE /accounts/{id})
+func (_ Unimplemented) DeleteAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAccount Rename, re-kind, re-open or archive an account
+// (PATCH /accounts/{id})
+func (_ Unimplemented) UpdateAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // GoogleAuth Exchange a Google authorization code for a session
 // (POST /auth/google)
@@ -286,6 +525,24 @@ func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListCategories List my categories
+// (GET /categories)
+func (_ Unimplemented) ListCategories(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateCategory Create a category
+// (POST /categories)
+func (_ Unimplemented) CreateCategory(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteCategory Delete a category; its transactions become uncategorized
+// (DELETE /categories/{id})
+func (_ Unimplemented) DeleteCategory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListFxRates List available FX rates
 // (GET /fx/rates)
 func (_ Unimplemented) ListFxRates(w http.ResponseWriter, r *http.Request) {
@@ -310,6 +567,30 @@ func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListTransactions List my transactions, newest first
+// (GET /transactions)
+func (_ Unimplemented) ListTransactions(w http.ResponseWriter, r *http.Request, params ListTransactionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTransaction Record income or spending on one account
+// (POST /transactions)
+func (_ Unimplemented) CreateTransaction(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteTransaction Delete a transaction (both legs, if it is a transfer)
+// (DELETE /transactions/{id})
+func (_ Unimplemented) DeleteTransaction(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTransfer Move money between two of my accounts
+// (POST /transfers)
+func (_ Unimplemented) CreateTransfer(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ServerInterfaceWrapper converts contexts to parameters.
 type ServerInterfaceWrapper struct {
 	Handler            ServerInterface
@@ -318,6 +599,86 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAccounts operation middleware
+func (siw *ServerInterfaceWrapper) ListAccounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAccount operation middleware
+func (siw *ServerInterfaceWrapper) CreateAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAccount operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAccount(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAccount operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAccount(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GoogleAuth operation middleware
 func (siw *ServerInterfaceWrapper) GoogleAuth(w http.ResponseWriter, r *http.Request) {
@@ -431,6 +792,60 @@ func (siw *ServerInterfaceWrapper) Register(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListCategories operation middleware
+func (siw *ServerInterfaceWrapper) ListCategories(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCategories(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCategory operation middleware
+func (siw *ServerInterfaceWrapper) CreateCategory(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCategory(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCategory operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCategory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListFxRates operation middleware
 func (siw *ServerInterfaceWrapper) ListFxRates(w http.ResponseWriter, r *http.Request) {
 
@@ -515,6 +930,106 @@ func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealthz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTransactions operation middleware
+func (siw *ServerInterfaceWrapper) ListTransactions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTransactionsParams
+
+	// ------------- Optional query parameter "account_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account_id", r.URL.Query(), &params.AccountId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTransactions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTransaction operation middleware
+func (siw *ServerInterfaceWrapper) CreateTransaction(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTransaction(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTransaction operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTransaction(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTransfer operation middleware
+func (siw *ServerInterfaceWrapper) CreateTransfer(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTransfer(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -673,8 +1188,249 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/fx/rates/{base}/{quote}", wrapper.GetFxRate)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/accounts", wrapper.ListAccounts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/accounts", wrapper.CreateAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/accounts/{id}", wrapper.DeleteAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/accounts/{id}", wrapper.UpdateAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/categories", wrapper.ListCategories)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/categories", wrapper.CreateCategory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/categories/{id}", wrapper.DeleteCategory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/transactions", wrapper.ListTransactions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/transactions", wrapper.CreateTransaction)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/transactions/{id}", wrapper.DeleteTransaction)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/transfers", wrapper.CreateTransfer)
+	})
 
 	return r
+}
+
+type ListAccountsRequestObject struct {
+}
+
+type ListAccountsResponseObject interface {
+	VisitListAccountsResponse(w http.ResponseWriter) error
+}
+
+type ListAccounts200JSONResponse AccountList
+
+func (response ListAccounts200JSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccounts401JSONResponse Error
+
+func (response ListAccounts401JSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAccountRequestObject struct {
+	Body *CreateAccountJSONRequestBody
+}
+
+type CreateAccountResponseObject interface {
+	VisitCreateAccountResponse(w http.ResponseWriter) error
+}
+
+type CreateAccount201JSONResponse Account
+
+func (response CreateAccount201JSONResponse) VisitCreateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAccount400JSONResponse Error
+
+func (response CreateAccount400JSONResponse) VisitCreateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAccount401JSONResponse Error
+
+func (response CreateAccount401JSONResponse) VisitCreateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccountRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteAccountResponseObject interface {
+	VisitDeleteAccountResponse(w http.ResponseWriter) error
+}
+
+type DeleteAccount204Response struct {
+}
+
+func (response DeleteAccount204Response) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAccount401JSONResponse Error
+
+func (response DeleteAccount401JSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccount404JSONResponse Error
+
+func (response DeleteAccount404JSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccount409JSONResponse Error
+
+func (response DeleteAccount409JSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccountRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateAccountJSONRequestBody
+}
+
+type UpdateAccountResponseObject interface {
+	VisitUpdateAccountResponse(w http.ResponseWriter) error
+}
+
+type UpdateAccount200JSONResponse Account
+
+func (response UpdateAccount200JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount400JSONResponse Error
+
+func (response UpdateAccount400JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount401JSONResponse Error
+
+func (response UpdateAccount401JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount404JSONResponse Error
+
+func (response UpdateAccount404JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GoogleAuthRequestObject struct {
@@ -1008,6 +1764,149 @@ func (response Register409JSONResponse) VisitRegisterResponse(w http.ResponseWri
 	return err
 }
 
+type ListCategoriesRequestObject struct {
+}
+
+type ListCategoriesResponseObject interface {
+	VisitListCategoriesResponse(w http.ResponseWriter) error
+}
+
+type ListCategories200JSONResponse CategoryList
+
+func (response ListCategories200JSONResponse) VisitListCategoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCategories401JSONResponse Error
+
+func (response ListCategories401JSONResponse) VisitListCategoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCategoryRequestObject struct {
+	Body *CreateCategoryJSONRequestBody
+}
+
+type CreateCategoryResponseObject interface {
+	VisitCreateCategoryResponse(w http.ResponseWriter) error
+}
+
+type CreateCategory201JSONResponse Category
+
+func (response CreateCategory201JSONResponse) VisitCreateCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCategory400JSONResponse Error
+
+func (response CreateCategory400JSONResponse) VisitCreateCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCategory401JSONResponse Error
+
+func (response CreateCategory401JSONResponse) VisitCreateCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCategory409JSONResponse Error
+
+func (response CreateCategory409JSONResponse) VisitCreateCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCategoryRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteCategoryResponseObject interface {
+	VisitDeleteCategoryResponse(w http.ResponseWriter) error
+}
+
+type DeleteCategory204Response struct {
+}
+
+func (response DeleteCategory204Response) VisitDeleteCategoryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCategory401JSONResponse Error
+
+func (response DeleteCategory401JSONResponse) VisitDeleteCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCategory404JSONResponse Error
+
+func (response DeleteCategory404JSONResponse) VisitDeleteCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListFxRatesRequestObject struct {
 }
 
@@ -1165,8 +2064,200 @@ func (response GetHealthz503JSONResponse) VisitGetHealthzResponse(w http.Respons
 	return err
 }
 
+type ListTransactionsRequestObject struct {
+	Params ListTransactionsParams
+}
+
+type ListTransactionsResponseObject interface {
+	VisitListTransactionsResponse(w http.ResponseWriter) error
+}
+
+type ListTransactions200JSONResponse TransactionList
+
+func (response ListTransactions200JSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactions401JSONResponse Error
+
+func (response ListTransactions401JSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransactionRequestObject struct {
+	Body *CreateTransactionJSONRequestBody
+}
+
+type CreateTransactionResponseObject interface {
+	VisitCreateTransactionResponse(w http.ResponseWriter) error
+}
+
+type CreateTransaction201JSONResponse Transaction
+
+func (response CreateTransaction201JSONResponse) VisitCreateTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransaction400JSONResponse Error
+
+func (response CreateTransaction400JSONResponse) VisitCreateTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransaction401JSONResponse Error
+
+func (response CreateTransaction401JSONResponse) VisitCreateTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTransactionRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteTransactionResponseObject interface {
+	VisitDeleteTransactionResponse(w http.ResponseWriter) error
+}
+
+type DeleteTransaction204Response struct {
+}
+
+func (response DeleteTransaction204Response) VisitDeleteTransactionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTransaction401JSONResponse Error
+
+func (response DeleteTransaction401JSONResponse) VisitDeleteTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTransaction404JSONResponse Error
+
+func (response DeleteTransaction404JSONResponse) VisitDeleteTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransferRequestObject struct {
+	Body *CreateTransferJSONRequestBody
+}
+
+type CreateTransferResponseObject interface {
+	VisitCreateTransferResponse(w http.ResponseWriter) error
+}
+
+type CreateTransfer201JSONResponse TransactionList
+
+func (response CreateTransfer201JSONResponse) VisitCreateTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransfer400JSONResponse Error
+
+func (response CreateTransfer400JSONResponse) VisitCreateTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransfer401JSONResponse Error
+
+func (response CreateTransfer401JSONResponse) VisitCreateTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAccounts List my accounts with their current balance
+	// (GET /accounts)
+	ListAccounts(ctx context.Context, request ListAccountsRequestObject) (ListAccountsResponseObject, error)
+	// CreateAccount Create an account
+	// (POST /accounts)
+	CreateAccount(ctx context.Context, request CreateAccountRequestObject) (CreateAccountResponseObject, error)
+	// DeleteAccount Delete an account that has no transactions (archive it otherwise)
+	// (DELETE /accounts/{id})
+	DeleteAccount(ctx context.Context, request DeleteAccountRequestObject) (DeleteAccountResponseObject, error)
+	// UpdateAccount Rename, re-kind, re-open or archive an account
+	// (PATCH /accounts/{id})
+	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
 	// GoogleAuth Exchange a Google authorization code for a session
 	// (POST /auth/google)
 	GoogleAuth(ctx context.Context, request GoogleAuthRequestObject) (GoogleAuthResponseObject, error)
@@ -1191,6 +2282,15 @@ type StrictServerInterface interface {
 	// Register Create a credential account and start a session
 	// (POST /auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
+	// ListCategories List my categories
+	// (GET /categories)
+	ListCategories(ctx context.Context, request ListCategoriesRequestObject) (ListCategoriesResponseObject, error)
+	// CreateCategory Create a category
+	// (POST /categories)
+	CreateCategory(ctx context.Context, request CreateCategoryRequestObject) (CreateCategoryResponseObject, error)
+	// DeleteCategory Delete a category; its transactions become uncategorized
+	// (DELETE /categories/{id})
+	DeleteCategory(ctx context.Context, request DeleteCategoryRequestObject) (DeleteCategoryResponseObject, error)
 	// ListFxRates List available FX rates
 	// (GET /fx/rates)
 	ListFxRates(ctx context.Context, request ListFxRatesRequestObject) (ListFxRatesResponseObject, error)
@@ -1203,6 +2303,18 @@ type StrictServerInterface interface {
 	// GetHealthz Liveness + DB connectivity
 	// (GET /healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
+	// ListTransactions List my transactions, newest first
+	// (GET /transactions)
+	ListTransactions(ctx context.Context, request ListTransactionsRequestObject) (ListTransactionsResponseObject, error)
+	// CreateTransaction Record income or spending on one account
+	// (POST /transactions)
+	CreateTransaction(ctx context.Context, request CreateTransactionRequestObject) (CreateTransactionResponseObject, error)
+	// DeleteTransaction Delete a transaction (both legs, if it is a transfer)
+	// (DELETE /transactions/{id})
+	DeleteTransaction(ctx context.Context, request DeleteTransactionRequestObject) (DeleteTransactionResponseObject, error)
+	// CreateTransfer Move money between two of my accounts
+	// (POST /transfers)
+	CreateTransfer(ctx context.Context, request CreateTransferRequestObject) (CreateTransferResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -1242,6 +2354,120 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListAccounts operation middleware
+func (sh *strictHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
+	var request ListAccountsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAccounts(ctx, request.(ListAccountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountsResponseObject); ok {
+		if err := validResponse.VisitListAccountsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAccount operation middleware
+func (sh *strictHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
+	var request CreateAccountRequestObject
+
+	var body CreateAccountJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAccount(ctx, request.(CreateAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAccountResponseObject); ok {
+		if err := validResponse.VisitCreateAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAccount operation middleware
+func (sh *strictHandler) DeleteAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteAccountRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAccount(ctx, request.(DeleteAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAccountResponseObject); ok {
+		if err := validResponse.VisitDeleteAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAccount operation middleware
+func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateAccountRequestObject
+
+	request.Id = id
+
+	var body UpdateAccountJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateAccount(ctx, request.(UpdateAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAccountResponseObject); ok {
+		if err := validResponse.VisitUpdateAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GoogleAuth operation middleware
@@ -1485,6 +2711,87 @@ func (sh *strictHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListCategories operation middleware
+func (sh *strictHandler) ListCategories(w http.ResponseWriter, r *http.Request) {
+	var request ListCategoriesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListCategories(ctx, request.(ListCategoriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCategories")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCategoriesResponseObject); ok {
+		if err := validResponse.VisitListCategoriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCategory operation middleware
+func (sh *strictHandler) CreateCategory(w http.ResponseWriter, r *http.Request) {
+	var request CreateCategoryRequestObject
+
+	var body CreateCategoryJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateCategory(ctx, request.(CreateCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCategoryResponseObject); ok {
+		if err := validResponse.VisitCreateCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCategory operation middleware
+func (sh *strictHandler) DeleteCategory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteCategoryRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteCategory(ctx, request.(DeleteCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCategoryResponseObject); ok {
+		if err := validResponse.VisitDeleteCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListFxRates operation middleware
 func (sh *strictHandler) ListFxRates(w http.ResponseWriter, r *http.Request) {
 	var request ListFxRatesRequestObject
@@ -1585,64 +2892,198 @@ func (sh *strictHandler) GetHealthz(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListTransactions operation middleware
+func (sh *strictHandler) ListTransactions(w http.ResponseWriter, r *http.Request, params ListTransactionsParams) {
+	var request ListTransactionsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTransactions(ctx, request.(ListTransactionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTransactions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTransactionsResponseObject); ok {
+		if err := validResponse.VisitListTransactionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTransaction operation middleware
+func (sh *strictHandler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
+	var request CreateTransactionRequestObject
+
+	var body CreateTransactionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTransaction(ctx, request.(CreateTransactionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTransaction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTransactionResponseObject); ok {
+		if err := validResponse.VisitCreateTransactionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTransaction operation middleware
+func (sh *strictHandler) DeleteTransaction(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteTransactionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteTransaction(ctx, request.(DeleteTransactionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTransaction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTransactionResponseObject); ok {
+		if err := validResponse.VisitDeleteTransactionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTransfer operation middleware
+func (sh *strictHandler) CreateTransfer(w http.ResponseWriter, r *http.Request) {
+	var request CreateTransferRequestObject
+
+	var body CreateTransferJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTransfer(ctx, request.(CreateTransferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTransfer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTransferResponseObject); ok {
+		if err := validResponse.VisitCreateTransferResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"lBP7LarcyWEL/YOE9DK6enf13wAAAP//",
+	"7Dxrc9u4dn/lDHtnmkwoW85ju1eZfvDmsZu72SbjJLNtV6kMk0cirkiAAUDJWo9n+iP6C/tLOgcAKVKC",
+	"Ht61nKQ33yQRBA7O+6mrKJFFKQUKo6PBVaSTDAtmP54miayEoY+lkiUqw9E+YCrJ+AxT+mwWJUaD6ELK",
+	"HJmIruPoguVMJDgquJCKlqSoE8VLw6WIBpEsUXAxAb8MHgDOUC3AKCY0S2hVDJpPBKYxcAEmQ2AOEkgq",
+	"pVAkiyiOxlIVzESDiAvz3eMorgHhwuAEFQGSKGQG0xGzV2heSJnBnuEFLl/SRnExse/UJwyuIrxkRZnT",
+	"81fPz0KLedrZuKp4Glo25cIu/IvCcTSI/ul4ifFjj+5jj+ufael1HAlWYAu7y7089kY7kOzwB/YpVIIb",
+	"/RQETpjhM4SxVDDPmIGFrEDOcR9sXseRwk8VV0T13yJ7UQukv14Lc5uAXOWMeMlHHVp9bE6XF3/HxNC1",
+	"PXqe2VXrDNmmWsmMQUVI+K/fTnv/+fHq0fVfbpkqBRevUUxMFg1O4hvQ6KZY3oDgLQj62V8KRVXQDgnT",
+	"mUW8mEZxhHOW52gculNuRglTtHMumaBVSk5RsQnaBYvSyFHzgjQZqtbJy9v6k19zHdIU7qH9zA0Wek+M",
+	"08b+JKYUW6yhptl4CzI+lGmQW7arry+UL9YvWZnsDHUphcYg4lHrkZFTFAH1kEllejkhAX569/DJd/C3",
+	"X98/BY0iBabhnPaWiv/OaP0AfkCmUMGw6vcfJXZL+xHPQ3KlcKxQZxuP5mKSY6/SCLJknyoEu/ApKGmY",
+	"QZhxBsesMtmx3yh0RqVR7aLRBx2QqA5aVmH1+4Y46hkzOJFqsY7oW7QB9SE7jMAuVbwN/k0K9M+At5Xr",
+	"t2i0bXCu6jEuEmnfxMsSieFDmqh+OayKEve0Jts+yqih+i5t1No7dKsXSjlBX4FIphgQEMMucoSCJRkX",
+	"CLTIWmyTcQ1IO0GSM60tMmoHhYsZy3k6Ir2OwnCW6xAXFqg16fe1Q7OqYKKnkKX28BQN43noBNh6wipa",
+	"6ILLU0OoeSnVRJq3TOu5VOkZfqowRDwsCJ62oLlfdkHgVgUPvjwLSsIFc+p0efMP756HcJmyxZpbGVr3",
+	"qZIG93InlQeoS5oUE16wHOgp3DsBAhD+1X21e9/v0OnkSb/fP+r3QwdoWalkBZaxYmI6rpRBtRObFjf1",
+	"jRwGPNTN3ptRvcFB0CM53guPdM7+ouvJu0tw3aaxB2MD8M5InKGu8pBeqWOkLtlEVVygAjm2lNLAhUZl",
+	"MAVyyK1jku52AN3eIbB+lHKS40Z5CasW1jbrXrMoWQBelrJHD3sataa1QbuecoWJGVWKr29NUVq9Aj6c",
+	"vXJhW1lCpTFtwrjKZKA8zHsqj86xIUz8hCw32TvDTKXXEZFerMP6VmozUaghkUJgYviMG+Lk2thUJTG3",
+	"nAs6bykp9ud1mWoO7h5SKkmuBpCTJXBFXcvpzuv7fWO6Qejar+WEiz+vL+Oo9Lq3s7r5cT8F29olBGsj",
+	"QRug3eEyvim4gXul1AbOr67P78M8Q8dQCYUnCrgGBhdKzjUqUJgvuJiAdEsyY8o3Il/AmI38OZBIOeV4",
+	"BL/IC54jsHzOFtp6vxq4ORqK4LUD15pwbVBtvBfpy1E7Nl3NhNAHlj+FFMesyo0GI0GjmqGCH07fvRg9",
+	"+3B29uLfnv3H6PmLl6cfXr/vMNEGK3KLpG95dt/fEiNo3G3sw8qLiKn5ZS/lE25aystpHo0GliAsMwD9",
+	"3l8/Xn0XzgB8Zkx5BbcVYe+XSbGNwfVozxCEFXb13hmjTcm3p/AAuIihB7Iye2bivCO9L6h13L7TKdhz",
+	"P+FdsLUHNuk4RuUBW0EJGtIiF9JkkONEkzFnUL/Svnn43FCg1qJZXN+qQxgP7A5m2BTHHYAlYhBS9H5H",
+	"JT8zrTcQMZwY2ozgHZgNu6mt5PT+PmhbeHc5op0DNoI4RrWR8ltJWUrNDZ9hk1En1dnbJ61ecMEL8otO",
+	"QsTem3h03uiG3LlZauVNt6I3boYgI3vriq+mWMsDcc84akj5eEUt7IPDFT5YxdPqZffn6Q8+R3Yjl+TV",
+	"uzfw+OHJvzR3Bm+ldrodf6TYcgMDvBedQwq33rF78R0FB/LrMakUN4t3JMwedzYNelqRla+/vawh+tuv",
+	"5J1Z0bcJZft0CSK5odE1bczFWK4j/iUXTCS8d5rnC5g9HIBAA3OpTAYPoJTKjGXO5RG8zRkXUKLqVeTs",
+	"1mlwYCL1RbOhaOsSuCckpLK6yLGHwqgFqXOQ43HOBYJeiMT+oDNGbH0h5VTfP4L3GcKPcii8L0rMqsYs",
+	"QfK0FU5QIAW1ae2AcQ1jcqRnnMF5waYIExTn3o/mxrKNv6C93+nbV1EczVBpd/mHR/2jfp0hZyWPBtGj",
+	"o/7RI+fLZRb5x+1SwgQtlxFj21j2VRoNItLcp/Ui4gSXG7cvPOz3nWcpDLponZVlzhP79vHftXOvnOLe",
+	"M/lvDYWl6EqQXYNwHUeP+ye3dqxLIgYOLLjWNuAhQrkknQuk2mwcDX7rMvBvH68/xpGuioKphcceFIsl",
+	"R825yUjFceWVgalLtkRVNtEkYoUUuIg+kocsdYAmzlrVRR0nnqjNDzJd3DY9vGG87moBoyq8XmOGk9s+",
+	"PEQXr2EcH/QPzwc18bkoK/OVcZ8jHjBR81+Ax67jpRI4vuLptdOiOTovoct4z+3vS8YrmWIFGlTawsKt",
+	"zWcmq2snA2ctuowTt5Czy/R8XGOyx6FcLkGVfgHEIQAeHx4AIQ2MZSXSmGCgbwtZKa8b/3r482sXLmO6",
+	"3WCin4IvAgM3wIU2yNKbcaxjsBbHgsmYO0hI6Jrg1lm2jj7n2mbtA1qUmSRb52ZXyb5rbj6YqvaF+b1U",
+	"df8uVHWdkP9HVdWfWxvcRPDOkFg8BoW9KaetFPbIb6Qta0HbbUcqkx1PbA3FxkjeeemCS15w4VPEZQmq",
+	"EropYzRllJ7LROZybt3ftVIKeebkSItU16nKKjdEhkA15gG0yx2QoULnjDtHfCgUpoiF28m+cY/0V/1d",
+	"jLmvzUKSc/LYMpmndJaxDj1ddyjco5HGRKG5H8MMFR9TAEuLbLgU23BizEXak6rn/Bj3mIKOI3j787MX",
+	"wPVQcMstNomdLyxBK43pYAke14CXScbEBFN/iZ7mKTbeJTgw4qHQkr4r+46Q9vWRB02BoYcKWeqCiq52",
+	"dBez3HIYtdUttt212mr3+QSEquazu3Y3C5aTFbFRY7q4MyVm2UohxemumGo5FirhecUi4En/0eEhceoD",
+	"pK1qEu9bAZxUFEj74pPjeKffGgX2wgsEMC+SIU0wJm0GrXKsV2K0tK3Dcjnhoq3CVmJi+/gwUtGpQH4N",
+	"QnFyd4a93SWzgfqtJTehtqzMZot13qmknpMqrYuMvocIQbOCBIhpsk2622sH//vf/9MqpdIh2tZcrUEo",
+	"FWpCg8+PTm0KVMlqknUrrefLUuu5r7XGMM94krlcUcLyHFiuJSQ5MqVDOv21u+lhOHelHr0X7waiOYcC",
+	"hTM5/SJiupt5UQS1pZsnK6ZQc0HdDrmJDV3fXzAJ9yOaX/CQ2Tff1rmGltoxI5FKbHLSNnN+ZWkQn2gL",
+	"XGQzNeoC8vHY9tJt1g6nrs+BCT1HpeFh/zE5z66HAVNgaapQa++aO78TRVpKLoz19irRgSsGLSHlmpzZ",
+	"iuus9jPNXMJcVnkKplLCBdhGtnzyoUBRFZ5rQCqW5HgEp6vV/XtkUxnkXEytXrJOpXNrbcOHsNMMQ8HK",
+	"8r51NMkRoHuIlNxwrmzXFZw8gYKLyqB+ClzryrreIHAOUpAiNHahyXAoSoUzLit9BC8pipgrKSYwqVBr",
+	"1HBBl3EevFUbIa3V7WY8kPYKt0z+USXGxy6m8cR3CX7PEjGwxo2XREkNc7b4DB6mK+KsGFLr9zGo2b/n",
+	"mkB8vWqnsNjVm2XljQBd2WZxix5il/pVwoY20uLHjS7JymjDhI20Ojp0KGqrWyeJLH6twYB7zPet8Doy",
+	"LDBdeF+A8KRkwTXej10IycBtXLs2dieSMIqs5Eo7lO/m4MJ5olxDijOe4NFQnC4zVt47aqy4d0dtbCbk",
+	"8sIJE6SEfKWHQl1ji0PGssSYK21ImEIS0en4OZg5D3QVfWEO6RKXLhiO4cuI20jbz5FNG2LfbSBnVWzs",
+	"1TXpm5yC/IVNI9gkkZESCiYWwIzBojSr7vQ7NF6bNxiurCFmojEIO1RCPWeyNQ+0wUlqyzPZnVpI3ZzJ",
+	"g3ptybgaipbEkrlTWOZsYbVIfX2pSPwn6J0HWHDMUw2P+yd+PoZLYfdhRhY8sRZYIYmmlXDjg+I6+Ezk",
+	"0mu37x4NxVBsCRIGLeffm9qVGMB0klEsbQcDTTvetkigzrYPxb1fX/wwevbmzc+vXoxOP7z/6X7TkDlF",
+	"LF0/JlHSOhB2X2LYsJKpJ4W+lGjh7hSLG5tKm+DxrsTXs7/zdbss3BbiFXE9c0NebFWKrINoxXh3EFz7",
+	"J5uzHnVj7sEYotv3+y0huL9huYOan0sI1ky49GZXWLEuObcSMY1jZLtpDFNmV1amO1S2sS3l2XLZARmj",
+	"M/8WsrhLKL7O3pSkjcabtaA0o3yHUQkr85V33ISynFP81oUSKm3eRaNBzZyLurTFDAhWoNUlU25zElwb",
+	"/cf6YprdN9Qzl5KxZ2dMSx6+tcZ8vcXwugul4Y+nNiTvtJ9cYCILhErUTPK7Gz0MsNH48rgZs/TGrAv0",
+	"mY1fNLAZ47kdFbbjqK0uaB8kcAU57WTcoGpKn4+GolVST1iea5dSMBKSDJMpzDM0GbqMSS6Teuo1YUmG",
+	"Lu3C8mCagSyEG/k8qIVtTbKGdECDlJf/7gAn5HyVxnbtKm2LO75cYZfdIfRLNEmGROmULf5Z+5nYOjnW",
+	"KpyusNMRvEqxKCVh7WgoavazKbndA7ZbYsW7YZbO5HAoeLOQe+x9dTWk94pPJqiAQcFExfKG7evgziYE",
+	"WgPmR6wst/LRFZH/+vjKTphfbysy+fnuNeu1YZyhzVZk8wJGzg+3bzZza8MGG0+z4O84rh6i/xPnNaVd",
+	"pntybHUs3GuPklppu1+f/6lCa+89AG7kPWjHw0M8ATt+25p1U2FP+Vn+fwzPwMpQ4x7cTCZ/RGO1YyHJ",
+	"9GKCwltgX1aox3pKxlVIFDM7Tf/7TgfgYb/vHN3z9GIwjKpyGJ27qahmut7XGWN40n/UXpvKuRhG50Nh",
+	"l3MDqUS9LDm2Ou4qjS0PgYyEcgnGC5ZMUaS2KqmQJZlzRXAsFdaZYlfn0wuRBHvG0Pzkr3pAru78N0GA",
+	"0g7bi9tuWdp1bMoMsxqxWmJvJTvy2v9tATyA5z+s/lFCzTV6oQ0WnnNWRyQ3JkPetxeGw49VVdWef9s/",
+	"7ojDu+W84KazkdeZ0eCk34+jgl26ab0n9tu22b1DasTVmdSQamxj8utM6bSvEIPAOYUMtqJ44xRPe9z2",
+	"MFme9QHsO070dCaKv+V6/lwDVGJr+faPxWgvXfp6kxS2M2R7A3mbb/dMuXT581vW5f9B1qXFBXCv+Z+I",
+	"GPgYuO9Sqv8u4v42RhpbNrjard7GBytqrfy/wOdTbJuMXQu99s8Lcpx4Q/FN3e1m2V/kjFxrgQu4QDNH",
+	"FLZPT47bM78hFrWHqFk4vnY5uhRnURxVKvdz7oPjY/sgk9oMvu9/348IFr/z6hbOV7X/LfrwO2gYn+VN",
+	"76FeqkTvcK6Hwq4k616NwTbFx1D359pkRAxvCDNxq55Xe5eEsPUtm0Ztl6RhIoWiyg3vteJ6v8P4MvB+",
+	"PYoet8pW8Yq/sxT+Zi+H+OuP1/8XAAD//w==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -30,32 +30,14 @@ export const queryClient = new QueryClient({
 });
 
 /**
- * Query keys, in one place.
- *
- * Every money key starts with the active book so that switching books cannot
- * serve another book's numbers from cache — the single most dangerous stale
- * read this app can produce.
+ * Query keys. Everything money-related sits under "money" so one mutation can
+ * invalidate balances, lists and net worth together: a balance computed from
+ * a stale transaction list is the wrong number with no visible symptom.
  */
 export const qk = {
-  ledgers: ["ledgers"] as const,
-  ledgerMembers: (id: string) => ["ledgers", id, "members"] as const,
-  book: (ledgerId: string | null) => ["book", ledgerId ?? "personal"] as const,
-  accounts: (ledgerId: string | null) => [...qk.book(ledgerId), "accounts"] as const,
-  accountBalances: (ledgerId: string | null) =>
-    [...qk.book(ledgerId), "account-balances"] as const,
-  entries: (ledgerId: string | null, from: string, to: string) =>
-    [...qk.book(ledgerId), "entries", from, to] as const,
-  entry: (ledgerId: string | null, id: string) => [...qk.book(ledgerId), "entry", id] as const,
-  budgets: (ledgerId: string | null, period: string) =>
-    [...qk.book(ledgerId), "budgets", period] as const,
-  recurring: (ledgerId: string | null) => [...qk.book(ledgerId), "recurring"] as const,
-  fxRates: (ledgerId: string | null) => [...qk.book(ledgerId), "fx"] as const,
-  reportMonthly: (ledgerId: string | null, months: number) =>
-    [...qk.book(ledgerId), "reports", "monthly", months] as const,
-  reportSpending: (ledgerId: string | null, from: string, to: string) =>
-    [...qk.book(ledgerId), "reports", "spending", from, to] as const,
-  reportCashFlow: (ledgerId: string | null, from: string, to: string) =>
-    [...qk.book(ledgerId), "reports", "cash-flow", from, to] as const,
-  reportNetWorth: (ledgerId: string | null) =>
-    [...qk.book(ledgerId), "reports", "net-worth"] as const,
+  money: ["money"] as const,
+  accounts: ["money", "accounts"] as const,
+  transactions: (accountId?: string) => ["money", "transactions", accountId ?? "all"] as const,
+  categories: ["money", "categories"] as const,
+  fxRates: ["money", "fx"] as const,
 };

@@ -146,3 +146,49 @@ func (s *ServerImpl) ListNews(ctx context.Context, req api.ListNewsRequestObject
 	}
 	return api.ListNews200JSONResponse{Items: items, Fresh: fresh}, nil
 }
+
+func (s *ServerImpl) GetChart(ctx context.Context, req api.GetChartRequestObject) (api.GetChartResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.hold.Chart(ctx, uid, req.Id)
+	switch {
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.GetChart404JSONResponse(errNotFound), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.GetChart200JSONResponse(c), nil
+}
+
+func (s *ServerImpl) GetFundamentals(ctx context.Context, req api.GetFundamentalsRequestObject) (api.GetFundamentalsResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.hold.Fundamentals(ctx, uid, req.Id)
+	switch {
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.GetFundamentals404JSONResponse(errNotFound), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.GetFundamentals200JSONResponse(f), nil
+}
+
+func (s *ServerImpl) GetPortfolioHistory(ctx context.Context, req api.GetPortfolioHistoryRequestObject) (api.GetPortfolioHistoryResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cur := "IDR"
+	if req.Params.Currency != nil {
+		cur = *req.Params.Currency
+	}
+	h, err := s.hold.PortfolioHistory(ctx, uid, cur)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetPortfolioHistory200JSONResponse(h), nil
+}

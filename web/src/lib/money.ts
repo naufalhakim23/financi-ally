@@ -74,6 +74,21 @@ export const useNews = (instrumentId: string, enabled: boolean) =>
     staleTime: 30 * 60_000,
   });
 
+// Price history and fundamentals change daily at most; the server caches them too.
+export const useChart = (instrumentId: string) =>
+  useQuery({ queryKey: qk.chart(instrumentId), queryFn: () => authedApi.getChart(instrumentId), staleTime: 60 * 60_000 });
+
+export const useFundamentals = (instrumentId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: qk.fundamentals(instrumentId),
+    queryFn: () => authedApi.getFundamentals(instrumentId),
+    enabled,
+    staleTime: 6 * 60 * 60_000,
+  });
+
+export const usePortfolioHistory = (currency: string) =>
+  useQuery({ queryKey: qk.portfolioHistory(currency), queryFn: () => authedApi.getPortfolioHistory(currency), staleTime: 60 * 60_000 });
+
 /** What a holding is worth in its own currency. Unpriced: at cost. */
 export const holdingValue = (h: Holding) => h.value_minor ?? h.cost_minor;
 

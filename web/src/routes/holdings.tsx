@@ -4,6 +4,7 @@ import { ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
+import { PriceChart, RangePicker, type Range } from "@/components/charts";
 import { Amount } from "@/components/money";
 import { TradeDialog } from "@/components/money-forms";
 import { Empty, Page } from "@/components/page";
@@ -22,6 +23,8 @@ import {
   useMoneyMutation,
   useNewShortcut,
   useRates,
+  useChart,
+  useFundamentals,
   useNews,
   useTrades,
 } from "@/lib/money";
@@ -135,6 +138,82 @@ function News({ h }: { h: Holding }) {
   );
 }
 
+/** Price history with the user's trades on it. Crypto gets a year of closes; SBN and manual get their stored prices. */
+function PriceSection({ h }: { h: Holding }) {
+  const chart = useChart(h.instrument.id);
+  const trades = useTrades(h.instrument.id);
+  const [range, setRange] = useState<Range>("Since buy");
+  const n = chart.data?.candles.length ?? 0;
+  return (
+    <section aria-label={`${h.instrument.symbol} price chart`} className="border-outline border-t">
+      <header className="flex items-center justify-between px-3 py-2">
+        <h3 className="text-label text-ink font-semibold">
+          {h.instrument.symbol} <span className="text-caption text-faint font-normal">{chart.data && !chart.data.ohlc ? "close" : "daily"}</span>
+        </h3>
+        <RangePicker value={range} onChange={setRange} sinceBuy />
+      </header>
+      {chart.isPending || trades.isPending ? (
+        <LoadingRows rows={4} className="p-3" />
+      ) : chart.isError ? (
+        <ErrorState message={errorMessage(chart.error)} onRetry={() => void chart.refetch()} className="m-3" />
+      ) : n < 2 ? (
+        <p className="text-caption text-dim px-3 pb-3">Not enough price history to chart yet.</p>
+      ) : (
+        <PriceChart chart={chart.data} trades={trades.data ?? []} avgCost={Number(h.avg_cost) || null} range={range} />
+      )}
+    </section>
+  );
+}
+
+const pct = (x?: number) => (x === undefined ? "—" : `${(x * 100).toFixed(1)}%`);
+const big = (x?: number) => (x === undefined ? "—" : Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 }).format(x));
+const fix = (x?: number) => (x === undefined ? "—" : x.toLocaleString(undefined, { maximumFractionDigits: 2 }));
+
+/** Valuation and analyst figures from Yahoo. Stocks only. */
+function FundamentalsCard({ h }: { h: Holding }) {
+  const stock = h.instrument.exchange === "IDX" || h.instrument.exchange === "US";
+  const f = useFundamentals(h.instrument.id, stock);
+  if (!stock) return null;
+  if (f.isPending) return <LoadingRows rows={2} className="border-outline border-b p-3" />;
+  if (f.isError || !f.data.available)
+    return <p className="text-caption text-faint border-outline border-b px-3 py-2">Fundamentals unavailable right now.</p>;
+  const d = f.data;
+  const price = h.price ? Number(h.price) : undefined;
+  const upside = d.target_mean && price ? d.target_mean / price - 1 : undefined;
+  const rows: [string, string][] = [
+    ["P/E", fix(d.pe)],
+    ["P/B", fix(d.pb)],
+    ["ROE", pct(d.roe)],
+    ["Net margin", pct(d.net_margin)],
+    ["Dividend yield", pct(d.dividend_yield)],
+    ["EPS", fix(d.eps)],
+    ["Revenue", big(d.revenue)],
+    ["Market cap", big(d.market_cap)],
+  ];
+  return (
+    <section aria-label="Fundamentals" className="border-outline border-b px-3 py-2">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-2">
+            <dt className="text-caption text-faint">{k}</dt>
+            <dd className="text-caption text-ink font-mono">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {d.target_mean ? (
+        <p className="text-caption text-dim mt-2">
+          Analysts' target {fix(d.target_mean)}
+          {d.target_low && d.target_high ? ` (${fix(d.target_low)}–${fix(d.target_high)})` : ""}
+          {upside === undefined ? "" : `, ${upside >= 0 ? "+" : ""}${(upside * 100).toFixed(1)}% from today`}
+          {d.analysts ? ` · ${d.analysts} analysts` : ""}
+          {d.recommendation ? ` · ${d.recommendation.replace("_", " ")}` : ""}
+        </p>
+      ) : null}
+      <p className="text-caption text-faint mt-1">Yahoo Finance, {d.currency ?? h.instrument.currency}. Not advice.</p>
+    </section>
+  );
+}
+
 /** The selected holding's terms, trades and news, plus a price form for instruments the user prices. */
 function Detail({ h }: { h: Holding }) {
   const trades = useTrades(h.instrument.id);
@@ -155,6 +234,7 @@ function Detail({ h }: { h: Holding }) {
         </p>
       </header>
 
+      <FundamentalsCard h={h} />
       {h.instrument.exchange === "SBN" ? <Coupons h={h} /> : null}
 
       {ownPriced(h.instrument.exchange) ? (
@@ -316,6 +396,7 @@ export function HoldingsRoute() {
                 No price from the source for {refresh.data.failed.join(", ")}. Last stored prices are kept.
               </p>
             ) : null}
+            {selected ? <PriceSection key={selected.instrument.id} h={selected} /> : null}
           </div>
           {selected ? <Detail h={selected} /> : null}
         </div>

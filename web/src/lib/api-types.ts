@@ -413,6 +413,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instruments/{id}/chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily candles, up to five years (Yahoo; CoinGecko closes for crypto; stored prices otherwise) */
+        get: operations["getChart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instruments/{id}/fundamentals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Valuation and analyst figures for a stock (Yahoo, refreshed daily) */
+        get: operations["getFundamentals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portfolio/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily market value of the caller's holdings from the first trade to today, and what was put in */
+        get: operations["getPortfolioHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instruments/{id}/prices": {
         parameters: {
             query?: never;
@@ -786,6 +837,102 @@ export interface components {
             /** Format: date */
             date: string;
             close: components["schemas"]["Decimal"];
+        };
+        Candle: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            open: number;
+            /** Format: double */
+            high: number;
+            /** Format: double */
+            low: number;
+            /** Format: double */
+            close: number;
+            /** Format: int64 */
+            volume?: number;
+        };
+        /** @description display only; numbers are floats, not ledger amounts */
+        Chart: {
+            candles: components["schemas"]["Candle"][];
+            /** @description false when only closes are known (crypto, SBN, manual); draw a line */
+            ohlc: boolean;
+        };
+        Fundamentals: {
+            available: boolean;
+            currency?: string;
+            /**
+             * Format: double
+             * @description trailing price to earnings
+             */
+            pe?: number;
+            /** Format: double */
+            pb?: number;
+            /**
+             * Format: double
+             * @description fraction, 0.21 is 21%
+             */
+            roe?: number;
+            /**
+             * Format: double
+             * @description fraction
+             */
+            net_margin?: number;
+            /**
+             * Format: double
+             * @description fraction
+             */
+            dividend_yield?: number;
+            /** Format: double */
+            eps?: number;
+            /** Format: double */
+            revenue?: number;
+            /** Format: double */
+            market_cap?: number;
+            /**
+             * Format: double
+             * @description analysts' mean price target
+             */
+            target_mean?: number;
+            /** Format: double */
+            target_low?: number;
+            /** Format: double */
+            target_high?: number;
+            analysts?: number;
+            /** @description Yahoo's consensus key, e.g. buy, hold, strong_buy */
+            recommendation?: string;
+        };
+        PortfolioPoint: {
+            /** Format: date */
+            date: string;
+            /**
+             * Format: double
+             * @description market value of the holdings that day, in the requested currency
+             */
+            value: number;
+            /**
+             * Format: double
+             * @description buys minus sells to date, at trade prices and that day's FX
+             */
+            invested: number;
+        };
+        PortfolioHistory: {
+            currency: string;
+            points: components["schemas"]["PortfolioPoint"][];
+            /** @description symbols with no price history; valued at their last trade price */
+            missing: string[];
+            /**
+             * Format: double
+             * @description annual log return of today's mix, held back over the sample
+             */
+            drift: number;
+            /**
+             * Format: double
+             * @description annual standard deviation of those log returns
+             */
+            volatility: number;
+            /** @description calendar days the drift and volatility come from; under 90 is too few to project */
+            sample_days: number;
         };
         NewsItem: {
             /** @description http(s) only; the article itself for publisher feeds, a Google redirect otherwise */
@@ -1869,6 +2016,117 @@ export interface operations {
             };
             /** @description not found, or not yours */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getChart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description oldest first; empty when no history is known */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chart"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not found, or not yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getFundamentals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description available is false for crypto, SBN and manual instruments, or when the source is down */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fundamentals"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not found, or not yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPortfolioHistory: {
+        parameters: {
+            query?: {
+                currency?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description one point per calendar day; empty with no trades */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioHistory"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

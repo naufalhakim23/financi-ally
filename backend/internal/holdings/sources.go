@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,6 +37,11 @@ type Sources struct {
 	CoinGecko     string
 	GoogleNewsURL string
 	IDXFeeds      []Feed
+	YahooCookie   string // a Yahoo page that sets the session cookie quoteSummary needs
+
+	mu            sync.Mutex
+	memo          map[string]memoEntry
+	cookie, crumb string
 }
 
 func NewSources() *Sources {
@@ -45,23 +51,34 @@ func NewSources() *Sources {
 		CoinGecko:     "https://api.coingecko.com/api/v3",
 		GoogleNewsURL: "https://news.google.com",
 		IDXFeeds:      IDXFeeds,
+		YahooCookie:   "https://fc.yahoo.com",
 	}
 }
 
 func (s *Sources) getJSON(ctx context.Context, u string, out any) error {
+	return s.getJSONWith(ctx, u, "", out)
+}
+
+func (s *Sources) getJSONWith(ctx context.Context, u, cookie string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
 	}
 	// Yahoo returns 429 to Go's default user agent.
 	req.Header.Set("User-Agent", "Mozilla/5.0 (financi-ally)")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
+	switch resp.StatusCode {
+	case http.StatusNotFound:
 		return ErrUnknownSymbol
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return errUnauthorized
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: status %d", u, resp.StatusCode)

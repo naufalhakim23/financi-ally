@@ -24,22 +24,27 @@ type Quote struct {
 }
 
 // Sources fetches prices from the free APIs in the v2 plan: Yahoo's chart
-// endpoint for IDX and US stocks, CoinGecko for crypto. Base URLs are fields
+// endpoint for IDX and US stocks, CoinGecko for crypto, Google News RSS for
+// headlines. Base URLs are fields
 // so the test can point them at a stub.
 //
 // ponytail: no Source interface; two concrete clients switched on exchange.
 // Add one when a third source arrives or one needs swapping at runtime.
 type Sources struct {
-	Client    *http.Client
-	Yahoo     string
-	CoinGecko string
+	Client        *http.Client
+	Yahoo         string
+	CoinGecko     string
+	GoogleNewsURL string
+	IDXFeeds      []Feed
 }
 
 func NewSources() *Sources {
 	return &Sources{
-		Client:    &http.Client{Timeout: 15 * time.Second},
-		Yahoo:     "https://query1.finance.yahoo.com",
-		CoinGecko: "https://api.coingecko.com/api/v3",
+		Client:        &http.Client{Timeout: 15 * time.Second},
+		Yahoo:         "https://query1.finance.yahoo.com",
+		CoinGecko:     "https://api.coingecko.com/api/v3",
+		GoogleNewsURL: "https://news.google.com",
+		IDXFeeds:      IDXFeeds,
 	}
 }
 

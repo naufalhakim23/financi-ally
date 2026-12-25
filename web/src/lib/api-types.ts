@@ -396,6 +396,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instruments/{id}/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent headlines for a stock (Google News, refreshed every few hours) */
+        get: operations["listNews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instruments/{id}/prices": {
         parameters: {
             query?: never;
@@ -769,6 +786,23 @@ export interface components {
             /** Format: date */
             date: string;
             close: components["schemas"]["Decimal"];
+        };
+        NewsItem: {
+            /** @description http(s) only; the article itself for publisher feeds, a Google redirect otherwise */
+            url: string;
+            title: string;
+            source: string;
+            /** @description the publisher's own short description; empty for Google News items */
+            summary: string;
+            /** @description https only */
+            image_url?: string;
+            /** Format: date-time */
+            published_at: string;
+        };
+        NewsList: {
+            items: components["schemas"]["NewsItem"][];
+            /** @description false when the news source could not be reached and stored headlines are shown */
+            fresh: boolean;
         };
         PriceRefreshResult: {
             count: number;
@@ -1793,6 +1827,48 @@ export interface operations {
             };
             /** @description you already have a manual instrument with this symbol */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listNews: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description newest first; empty for crypto, SBN and manual instruments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsList"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not found, or not yours */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

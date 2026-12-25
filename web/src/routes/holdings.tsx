@@ -1,6 +1,6 @@
 import { convert } from "@financially/domain/fx";
 import { couponSchedule } from "@financially/domain/sbn";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -22,6 +22,7 @@ import {
   useMoneyMutation,
   useNewShortcut,
   useRates,
+  useNews,
   useTrades,
 } from "@/lib/money";
 import { LOT, usePrefs } from "@/lib/prefs";
@@ -73,7 +74,68 @@ function Coupons({ h }: { h: Holding }) {
   );
 }
 
-/** The selected holding's trades, plus a price form for manual instruments. News lands here in V4. */
+const ago = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+function since(iso: string): string {
+  const h = Math.round((Date.parse(iso) - Date.now()) / 3_600_000);
+  return Math.abs(h) < 24 ? ago.format(h, "hour") : ago.format(Math.round(h / 24), "day");
+}
+
+/** Headlines naming this stock, from Google News. Stocks only: crypto, SBN and manual have none. */
+function News({ h }: { h: Holding }) {
+  const stock = h.instrument.exchange === "IDX" || h.instrument.exchange === "US";
+  const news = useNews(h.instrument.id, stock);
+  if (!stock) return null;
+  return (
+    <div className="border-outline border-t">
+      <h3 className="text-caption text-faint px-3 pt-3 pb-1">News</h3>
+      {news.isPending ? (
+        <LoadingRows rows={3} className="p-3" />
+      ) : news.isError ? (
+        <ErrorState message={errorMessage(news.error)} onRetry={() => void news.refetch()} className="m-3" />
+      ) : (
+        <>
+          {news.data.fresh ? null : (
+            <p role="status" className="text-caption text-warning-strong px-3 pb-1">
+              Couldn't reach Google News. Showing saved headlines.
+            </p>
+          )}
+          {news.data.items.length === 0 ? (
+            <p className="text-caption text-dim px-3 pb-3">No headlines naming {h.instrument.symbol} in the last 30 days.</p>
+          ) : (
+            <ul className="pb-2">
+              {news.data.items.map((n) => (
+                // Native disclosure: click a headline to preview it, then open the original.
+                <li key={n.url}>
+                  <details className="group/news">
+                    <summary className="hover:bg-surface-container focus-visible:ring-focus-ring block cursor-pointer list-none px-3 py-1.5 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                      <span className="text-body text-ink line-clamp-2 group-open/news:line-clamp-none">{n.title}</span>
+                      <span className="text-caption text-faint">
+                        {n.source} · {since(n.published_at)}
+                      </span>
+                    </summary>
+                    <div className="space-y-2 px-3 pt-1 pb-3">
+                      {n.image_url ? (
+                        <img src={n.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-36 w-full rounded-md object-cover" />
+                      ) : null}
+                      <p className="text-body text-dim">{n.summary || "No summary from this source. Open the article to read it."}</p>
+                      <Button asChild size="sm" variant="outline">
+                        <a href={n.url} target="_blank" rel="noreferrer noopener">
+                          Read on {n.source || "the source"} <ExternalLink />
+                        </a>
+                      </Button>
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The selected holding's terms, trades and news, plus a price form for instruments the user prices. */
 function Detail({ h }: { h: Holding }) {
   const trades = useTrades(h.instrument.id);
   const unit = usePrefs().idxUnit;
@@ -150,6 +212,7 @@ function Detail({ h }: { h: Holding }) {
           ))}
         </ul>
       )}
+      <News h={h} />
     </section>
   );
 }

@@ -43,4 +43,5 @@ export const qk = {
   instruments: ["money", "instruments"] as const,
   holdings: ["money", "holdings"] as const,
   trades: (instrumentId?: string) => ["money", "trades", instrumentId ?? "all"] as const,
+  news: (instrumentId: string) => ["news", instrumentId] as const,
 };

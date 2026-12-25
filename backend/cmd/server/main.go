@@ -72,16 +72,24 @@ func main() {
 
 	serverImpl := handler.NewServerImpl(pool, svc, fxSvc)
 
-	// SBN coupons post themselves as income on their payment date. Idempotent,
-	// so an hourly tick plus one at boot covers restarts and missed days.
+	// Hourly jobs, idempotent, so a tick at boot plus hourly covers restarts:
+	// SBN coupons post as income on their payment date, and publisher news is
+	// filed under the IDX stocks people hold.
 	// ponytail: in-process ticker; move to the V5 cron if we run >1 replica.
 	go func() {
 		coupons := holdings.NewRepo(pool.Pool, nil)
+		news := holdings.NewRepo(pool.Pool, holdings.NewSources())
 		for {
 			if n, err := coupons.PostCoupons(context.Background(), time.Now()); err != nil {
 				slog.Error("post coupons", "err", err)
 			} else if n > 0 {
 				slog.Info("posted coupons", "count", n)
+			}
+			// Publisher feeds only hold a day or two of news, so collect hourly.
+			if n, err := news.CollectFeedNews(context.Background()); err != nil {
+				slog.Warn("collect feed news", "err", err)
+			} else if n > 0 {
+				slog.Info("collected feed news", "count", n)
 			}
 			time.Sleep(time.Hour)
 		}
@@ -121,8 +129,8 @@ func main() {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(handler.ClosedRegistration(cfg.Auth.RegistrationOpen))
-	r.Use(handler.AuthInject(jwtSvc))        // verify + inject principal (best-effort, all routes)
-	r.Use(validator)                         // schema validation + enforce bearerAuth on protected routes
+	r.Use(handler.AuthInject(jwtSvc)) // verify + inject principal (best-effort, all routes)
+	r.Use(validator)                  // schema validation + enforce bearerAuth on protected routes
 	r.Mount("/", api.Handler(strict))
 
 	srv := &http.Server{

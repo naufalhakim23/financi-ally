@@ -11,9 +11,9 @@ const KEY = "fa_theme";
 function stored(): ThemePref {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return v === "light" || v === "dark" ? v : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 }
 

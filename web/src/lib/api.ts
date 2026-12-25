@@ -1,8 +1,7 @@
 // API client over the shared OpenAPI contract.
 //
 // Ported from mobile/src/lib/api.ts and deliberately kept close to it: same
-// HTTPError shape, same 15s timeout, same single 401 refresh-retry, same
-// X-Ledger-Id injection. What differs is the two things that are actually
+// HTTPError shape, same 15s timeout, same single 401 refresh-retry. What differs is the two things that are actually
 // platform-specific — there is no SecureStore (the access token lives in a
 // module variable, the refresh token in an httpOnly cookie), and every request
 // sends credentials so that cookie rides along.
@@ -13,7 +12,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 
 import type { components, paths } from "./api-types";
-import { activeLedgerId } from "./ledger-store";
 
 type S = components["schemas"];
 
@@ -21,27 +19,8 @@ export type { paths };
 export type User = S["User"];
 export type AuthResponse = S["AuthResponse"];
 export type ApiError = S["Error"];
-export type AccountType = S["AccountType"];
-export type Account = S["Account"];
-export type JournalLine = S["JournalLine"];
-export type DC = NonNullable<S["JournalLine"]["dc"]>;
-export type Entry = S["Entry"];
-export type AccountBalance = S["AccountBalance"];
-export type BudgetWithSpent = S["BudgetWithSpent"];
-export type NetWorth = S["NetWorth"];
-export type CategorySpend = S["CategorySpend"];
-export type CashFlow = S["CashFlow"];
-export type MonthlySeries = S["MonthlySeries"];
-export type MonthlyPoint = S["MonthlyPoint"];
-export type RecurringRule = S["RecurringRule"];
-export type RecurringTemplate = S["RecurringTemplate"];
 export type FxRate = S["FxRate"];
 export type FxRateList = S["FxRateList"];
-export type Ledger = S["Ledger"];
-export type LedgerMembership = S["LedgerMembership"];
-export type LedgerMember = S["LedgerMember"];
-export type LedgerRole = S["LedgerRole"];
-export type LedgerInvite = S["LedgerInvite"];
 
 // Same origin, always: the SPA is served next to the API behind a proxy that
 // maps /api → the Go server (vite.config.ts does the same in dev). That is what
@@ -123,16 +102,10 @@ const client = createClient<paths>({
     fetch(req, { signal: AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]) }),
 });
 
-// Every authed call carries the bearer and the active book. Doing it in one
-// middleware rather than at each call site is what makes "switch book" a
-// one-line change instead of an audit of twenty endpoints, and what stops a new
-// endpoint from silently reading the personal book while the UI shows a shared
-// one.
+// Every authed call carries the bearer.
 const authMiddleware: Middleware = {
   onRequest({ request }) {
     if (accessToken) request.headers.set("Authorization", `Bearer ${accessToken}`);
-    const ledgerId = activeLedgerId();
-    if (ledgerId) request.headers.set("X-Ledger-Id", ledgerId);
     return request;
   },
 };
@@ -203,109 +176,6 @@ export const authedApi = {
   // Empty body: the server revokes the token from the cookie and clears it.
   logout: () => authed(() => client.POST("/auth/logout", { body: {} })),
 
-  listAccounts: (type?: AccountType) =>
-    authed(() => client.GET("/accounts", { params: { query: { type } } })),
-
-  listAccountBalances: () => authed(() => client.GET("/accounts/balances")),
-
-  createAccount: (body: { type: AccountType; currency: string; name: string; parent_id?: string }) =>
-    authed(() => client.POST("/accounts", { body })),
-
-  updateAccount: (id: string, body: { name?: string; archived?: boolean }) =>
-    authed(() => client.PATCH("/accounts/{id}", { params: { path: { id } }, body })),
-
-  accountBalance: (id: string) =>
-    authed(() => client.GET("/accounts/{id}/balance", { params: { path: { id } } })),
-
-  // from/to are always supplied by the web client: /entries is unpaginated, and
-  // with no local store there is nothing to soften a whole-book payload.
-  listEntries: (from: string, to: string) =>
-    authed(() => client.GET("/entries", { params: { query: { from, to } } })),
-
-  getEntry: (id: string) => authed(() => client.GET("/entries/{id}", { params: { path: { id } } })),
-
-  postEntry: (body: {
-    currency: string;
-    txn_date: string;
-    memo?: string;
-    fx_rate?: string;
-    lines: { account_id: string; dc: DC; amount_minor: number; currency?: string }[];
-  }) => authed(() => client.POST("/entries", { body })),
-
-  updateEntry: (id: string, memo: string) =>
-    authed(() => client.PATCH("/entries/{id}", { params: { path: { id } }, body: { memo } })),
-
-  deleteEntry: (id: string) =>
-    authed(() => client.DELETE("/entries/{id}", { params: { path: { id } } })),
-
-  listBudgets: (period: string) =>
-    authed(() => client.GET("/budgets", { params: { query: { period } } })),
-
-  setBudget: (accountId: string, periodMonth: string, targetMinor: number) =>
-    authed(() =>
-      client.POST("/budgets", {
-        body: { account_id: accountId, period_month: periodMonth, target_minor: targetMinor },
-      }),
-    ),
-
-  updateBudget: (id: string, targetMinor: number) =>
-    authed(() =>
-      client.PUT("/budgets/{id}", { params: { path: { id } }, body: { target_minor: targetMinor } }),
-    ),
-
-  deleteBudget: (id: string) =>
-    authed(() => client.DELETE("/budgets/{id}", { params: { path: { id } } })),
-
-  getNetWorth: () => authed(() => client.GET("/reports/net-worth")),
-
-  getSpending: (from: string, to: string) =>
-    authed(() => client.GET("/reports/spending", { params: { query: { from, to } } })),
-
-  getCashFlow: (from: string, to: string) =>
-    authed(() => client.GET("/reports/cash-flow", { params: { query: { from, to } } })),
-
-  getMonthlySeries: (months = 6) =>
-    authed(() => client.GET("/reports/monthly", { params: { query: { months } } })),
-
-  listRecurring: () => authed(() => client.GET("/recurring")),
-
-  createRecurring: (rrule: string, template: RecurringTemplate, active = true) =>
-    authed(() => client.POST("/recurring", { body: { rrule, template, active } })),
-
-  updateRecurring: (id: string, rrule: string, template: RecurringTemplate, active: boolean) =>
-    authed(() =>
-      client.PUT("/recurring/{id}", { params: { path: { id } }, body: { rrule, template, active } }),
-    ),
-
-  deleteRecurring: (id: string) =>
-    authed(() => client.DELETE("/recurring/{id}", { params: { path: { id } } })),
-
-  triggerRecurring: () => authed(() => client.POST("/recurring/trigger")),
-
   listFxRates: () => authed(() => client.GET("/fx/rates")),
 
-  // --- books (ledgers) ---
-  // These target a book by path id rather than the active-book header: you
-  // manage a book from wherever you are, without switching into it first.
-  listLedgers: () => authed(() => client.GET("/ledgers")),
-
-  createLedger: (name: string, baseCurrency?: string) =>
-    authed(() =>
-      client.POST("/ledgers", {
-        body: { name, ...(baseCurrency ? { base_currency: baseCurrency } : {}) },
-      }),
-    ),
-
-  listLedgerMembers: (id: string) =>
-    authed(() => client.GET("/ledgers/{id}/members", { params: { path: { id } } })),
-
-  removeLedgerMember: (id: string, userId: string) =>
-    authed(() =>
-      client.DELETE("/ledgers/{id}/members/{userId}", { params: { path: { id, userId } } }),
-    ),
-
-  createLedgerInvite: (id: string) =>
-    authed(() => client.POST("/ledgers/{id}/invite", { params: { path: { id } } })),
-
-  joinLedger: (code: string) => authed(() => client.POST("/ledgers/join", { body: { code } })),
 };

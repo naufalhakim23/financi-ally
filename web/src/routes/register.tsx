@@ -40,9 +40,7 @@ export function RegisterRoute() {
     setBusy(true);
     try {
       await signUp(email.trim(), password, currency.trim().toUpperCase() || undefined);
-      // Straight into setup: a fresh ledger has no accounts, so the dashboard
-      // would only be a screen of zeroes.
-      navigate("/app/setup", { replace: true });
+      navigate("/app", { replace: true });
     } catch (err) {
       setFailure(
         err instanceof HTTPError && err.status === 409
@@ -57,7 +55,7 @@ export function RegisterRoute() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="One book to start; add more whenever you like."
+      subtitle="Everything you own, in one place."
       footer={
         <>
           Already have an account?{" "}

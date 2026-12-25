@@ -2,18 +2,20 @@
 # M0: database only. Backend still runs via `make run` / `make dev` on the host.
 # A backend service (build from ../backend/Dockerfile) gets added when a
 # milestone needs containerized runs / CI.
+# v2 runs on its own project, container and port so v1 (5433) keeps working.
+name: financially-v2
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: financially_db
+    container_name: financially_v2_db
     environment:
       POSTGRES_DB: financially
       POSTGRES_USER: financially
       POSTGRES_PASSWORD: financially
     ports:
-      # Host 5433, not 5432; Boss's Homebrew Postgres already owns loopback
+      # Host 5434 (v1 owns 5433), not 5432; Boss's Homebrew Postgres already owns loopback
       # 5432. Keeping our own port keeps the project self-contained.
-      - "5433:5432"
+      - "5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +39,7 @@ services:
     build:
       context: ..
       dockerfile: web/Dockerfile
-    container_name: financially_web
+    container_name: financially_v2_web
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
       API_UPSTREAM: ${API_UPSTREAM:-host.docker.internal:8080}

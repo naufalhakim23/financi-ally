@@ -2,8 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 
 import { api, authedApi, HTTPError, setAccessToken, refreshAccessToken, type User } from "./api";
-import { setActiveLedger } from "./ledger-store";
-import { clearSetupState } from "./setup";
 
 // Session state for the browser client.
 //
@@ -50,11 +48,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const adopt = useCallback((res: { access_token: string; user: User }) => {
-    // Start every sign-in on the personal book. `fa_active_ledger` outlives the
-    // session (a closed tab never runs signOut), so without this a second user
-    // on the same browser inherits the first one's book id and every authed
-    // request comes back 403 not_a_member until they find the switcher.
-    setActiveLedger(null);
     setAccessToken(res.access_token);
     setUser(res.user);
   }, []);
@@ -82,10 +75,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!(e instanceof HTTPError)) throw e;
     } finally {
       setAccessToken("");
-      setActiveLedger(null);
-      // Same reason as the book choice: these outlive the tab, and the next
-      // user on this browser must not inherit the last one's dismissals.
-      clearSetupState();
       setUser(null);
     }
   }, []);

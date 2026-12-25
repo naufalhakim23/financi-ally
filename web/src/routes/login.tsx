@@ -56,7 +56,7 @@ export function LoginRoute() {
   return (
     <AuthShell
       title="Welcome back"
-      subtitle="Sign in to your books."
+      subtitle="Sign in to your net worth."
       footer={
         <>
           New here?{" "}

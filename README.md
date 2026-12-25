@@ -142,7 +142,7 @@ once, run `make generate-contract`, both sides update.
 - **V0** ✅ scaffold: v1 ledger/sync/books/budgets/recurring/mobile removed, fresh baseline migration, Orca shell
 - **V1** ✅ money: accounts, categories, signed transactions, transfers, net worth (cash + FX)
 - **V2** ✅ holdings: instruments, trades, positions, Yahoo + CoinGecko + manual prices
-- **V3** ✅ SBN: bonds valued at face value (or a price you set), coupon schedule
+- **V3** ✅ SBN: bonds valued at face value (or a price you set), coupon schedule, coupons auto-posted as income (net of 10% tax); Settings: gross/net coupons, IDX shares/lots
 - **V4** news: Google News RSS per held instrument
 - **V5** deploy: open signup, email verification, rate limits, nightly backups
 

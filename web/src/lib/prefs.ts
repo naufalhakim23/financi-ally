@@ -1,0 +1,44 @@
+import { useSyncExternalStore } from "react";
+
+// Display preferences, per browser like the theme. They change how numbers
+// are shown and typed, never what is stored (quantities stay in shares).
+
+export type Prefs = { coupons: "gross" | "net"; idxUnit: "shares" | "lots" };
+
+const KEY = "fa_prefs";
+const DEFAULTS: Prefs = { coupons: "gross", idxUnit: "shares" };
+const listeners = new Set<() => void>();
+let cache: Prefs | null = null;
+
+function read(): Prefs {
+  if (cache) return cache;
+  try {
+    cache = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>) };
+  } catch {
+    cache = DEFAULTS;
+  }
+  return cache;
+}
+
+export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
+  cache = { ...read(), [key]: value };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cache));
+  } catch {
+    // A preference, not something to fail on.
+  }
+  listeners.forEach((l) => l());
+}
+
+export function usePrefs(): Prefs {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    read,
+  );
+}
+
+/** IDX trades in lots of 100 shares. */
+export const LOT = 100;

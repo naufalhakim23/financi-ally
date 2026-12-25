@@ -18,6 +18,7 @@ import {
   useInstruments,
   useMoneyMutation,
 } from "@/lib/money";
+import { LOT, usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 // ponytail: native <select> instead of the radix Select; it is keyboard- and
@@ -377,7 +378,10 @@ export function TradeDialog({
     (a, b) => Number(!["brokerage", "crypto_wallet"].includes(a.kind)) - Number(!["brokerage", "crypto_wallet"].includes(b.kind)),
   );
   const account = sorted.find((a) => a.id === accountId) ?? sorted[0];
+  const lots = usePrefs().idxUnit === "lots" && (inst?.exchange ?? exchange) === "IDX";
   const q = parseDecimal(qty);
+  // Stored in shares; in lots mode the box takes lots of 100.
+  const shares = q && lots ? String(Number(q) * LOT) : q;
   // A bond's price is per 1 IDR of face value; blank means bought at par.
   const p = bond && !price.trim() ? "1" : price.trim() === "0" ? "0" : parseDecimal(price);
   const rate = parseDecimal(coupon) ?? (coupon.trim() === "0" ? "0" : null);
@@ -412,7 +416,7 @@ export function TradeDialog({
         instrument_id: target.id,
         date,
         side,
-        qty: q!,
+        qty: shares!,
         price: p!,
         fee_minor: f.minor ?? 0,
         note: note.trim() || undefined,
@@ -431,7 +435,7 @@ export function TradeDialog({
       (!symbol.trim() ||
         (exchange === "MANUAL" && (!name.trim() || !/^[a-z]{3}$/i.test(currency.trim()))) ||
         (exchange === "SBN" && (rate === null || !maturity))));
-  const total = q && p ? Number(q) * Number(p) : null;
+  const total = shares && p ? Number(shares) * Number(p) : null;
 
   return (
     <FormDialog
@@ -503,12 +507,12 @@ export function TradeDialog({
       </div>
       <div className="grid grid-cols-3 gap-3">
         <Field
-          label={bond ? "Face value (IDR)" : "Quantity"}
+          label={bond ? "Face value (IDR)" : lots ? "Lots" : "Quantity"}
           inputMode="decimal"
           value={qty}
           onChange={(e) => setQty(e.target.value)}
           className="font-mono"
-          hint={bond ? undefined : "Shares, not lots"}
+          hint={bond ? undefined : lots ? `1 lot = ${LOT} shares` : (inst?.exchange ?? exchange) === "IDX" ? "Shares (lots: see Settings)" : undefined}
         />
         <Field
           label={bond ? "Price per 1 IDR" : `Price (${cur})`}

@@ -24,19 +24,26 @@ import {
   useRates,
   useTrades,
 } from "@/lib/money";
+import { LOT, usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 const num = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 8 });
+/** IDX quantities in lots when the user picked that in Settings; prices stay per share. */
+const qtyText = (h: Holding, qty: string, unit: "shares" | "lots") =>
+  unit === "lots" && h.instrument.exchange === "IDX" ? `${num(String(Number(qty) / LOT))} lot` : num(qty);
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
 function pnl(h: Holding): number | null {
   return h.value_minor !== undefined && h.cost_minor > 0 ? (h.value_minor - h.cost_minor) / h.cost_minor : null;
 }
 
+// Mirrors CouponTaxPct in backend/internal/holdings/coupons.go.
+const COUPON_TAX = 0.1;
 const FREQ = { 1: "yearly", 2: "twice a year", 4: "quarterly", 12: "monthly" } as const;
 
-/** Bond terms and the next coupons on the face value held (gross, before the final tax on coupons). */
+/** Bond terms and the next coupons on the face value held, gross or net of the 10% final tax per Settings. */
 function Coupons({ h }: { h: Holding }) {
+  const net = usePrefs().coupons === "net";
   const { coupon_rate: rate, maturity, coupon_freq: freq } = h.instrument;
   if (!rate || !maturity || !freq) return null;
   const face = Math.round(Number(h.qty));
@@ -44,18 +51,19 @@ function Coupons({ h }: { h: Holding }) {
   return (
     <div className="border-outline space-y-2 border-b px-3 py-2">
       <p className="text-caption text-dim">
-        {rate}% a year, paid {FREQ[freq]}, matures {maturity}. Valued at face value unless you set a price.
+        {rate}% a year, paid {FREQ[freq]}, matures {maturity}. Valued at face value unless you set a price. Each coupon
+        is recorded as income (net of 10% tax) in the account you bought through, on its payment date.
       </p>
       {coupons.length === 0 ? (
         <p className="text-caption text-warning-strong">Matured. Record a sell at 1 when the principal arrives.</p>
       ) : (
         <>
-          <p className="text-caption text-faint">Next coupons (gross)</p>
+          <p className="text-caption text-faint">Next coupons ({net ? "after 10% tax" : "before tax"})</p>
           <ul className="space-y-1">
             {coupons.map((c) => (
               <li key={c.date} className="flex justify-between">
                 <span className="text-caption text-dim font-mono">{c.date}</span>
-                <Amount currency="IDR" minor={c.amountMinor} size="sm" />
+                <Amount currency="IDR" minor={net ? c.amountMinor - Math.round(c.amountMinor * COUPON_TAX) : c.amountMinor} size="sm" />
               </li>
             ))}
           </ul>
@@ -68,6 +76,7 @@ function Coupons({ h }: { h: Holding }) {
 /** The selected holding's trades, plus a price form for manual instruments. News lands here in V4. */
 function Detail({ h }: { h: Holding }) {
   const trades = useTrades(h.instrument.id);
+  const unit = usePrefs().idxUnit;
   const accounts = useAccounts().data ?? [];
   const del = useMoneyMutation(authedApi.deleteTrade);
   const [close, setClose] = useState("");
@@ -122,7 +131,7 @@ function Detail({ h }: { h: Holding }) {
                 {t.side === "buy" ? "Buy" : "Sell"}
               </span>
               <span className="text-body text-ink flex-1 truncate font-mono">
-                {num(t.qty)} × {num(t.price)}
+                {qtyText(h, t.qty, unit)} × {num(t.price)}
               </span>
               <span className="text-caption text-dim hidden truncate sm:block">
                 {accounts.find((a) => a.id === t.account_id)?.name}
@@ -150,6 +159,7 @@ export function HoldingsRoute() {
   const base = user?.base_currency ?? "IDR";
   const holdings = useHoldings();
   const rates = useRates().data ?? { rates: [], asOf: null };
+  const unit = usePrefs().idxUnit;
   const [params, setParams] = useSearchParams();
   const [newTrade, setNewTrade] = useState(false);
   useNewShortcut(() => setNewTrade(true));
@@ -215,7 +225,7 @@ export function HoldingsRoute() {
                           <span className="text-caption text-faint block max-w-48 truncate">{h.instrument.name}</span>
                         </button>
                       </td>
-                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{num(h.qty)}</td>
+                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{qtyText(h, h.qty, unit)}</td>
                       <td className="text-body text-dim px-3 py-2 text-right font-mono">{num(h.avg_cost)}</td>
                       <td className="text-body text-ink px-3 py-2 text-right font-mono">{h.price ? num(h.price) : "—"}</td>
                       <td className="px-3 py-2 text-right">

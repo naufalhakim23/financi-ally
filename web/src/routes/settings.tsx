@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { authedApi, type Category } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useMoneyMutation, useCategories } from "@/lib/money";
+import { setPref as setDisplayPref, usePrefs, type Prefs } from "@/lib/prefs";
 import { useTheme, type ThemePref } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,15 @@ const THEMES: { value: ThemePref; label: string }[] = [
   { value: "system", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
+];
+
+const COUPONS: { value: Prefs["coupons"]; label: string }[] = [
+  { value: "gross", label: "Before tax" },
+  { value: "net", label: "After 10% tax" },
+];
+const IDX_UNITS: { value: Prefs["idxUnit"]; label: string }[] = [
+  { value: "shares", label: "Shares" },
+  { value: "lots", label: "Lots (100 shares)" },
 ];
 
 function Segmented<T extends string>({
@@ -101,6 +111,7 @@ export function SettingsRoute() {
   const { pref, setPref } = useTheme();
   const navigate = useNavigate();
   const categories = useCategories().data ?? [];
+  const prefs = usePrefs();
 
   async function onSignOut() {
     await signOut();
@@ -137,6 +148,22 @@ export function SettingsRoute() {
           <CardContent className="grid gap-6 sm:grid-cols-2">
             <CategoryColumn kind="expense" items={categories.filter((c) => c.kind === "expense")} />
             <CategoryColumn kind="income" items={categories.filter((c) => c.kind === "income")} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-headline">Holdings</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <p className="text-caption text-faint">SBN coupons shown</p>
+              <Segmented value={prefs.coupons} options={COUPONS} onChange={(v) => setDisplayPref("coupons", v)} label="SBN coupons shown" />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-caption text-faint">IDX quantities</p>
+              <Segmented value={prefs.idxUnit} options={IDX_UNITS} onChange={(v) => setDisplayPref("idxUnit", v)} label="IDX quantities" />
+            </div>
           </CardContent>
         </Card>
 

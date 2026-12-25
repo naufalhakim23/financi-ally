@@ -142,7 +142,7 @@ once, run `make generate-contract`, both sides update.
 - **V1** ✅ money: accounts, categories, signed transactions, transfers, net worth (cash + FX)
 - **V2** ✅ holdings: instruments, trades, positions, Yahoo + CoinGecko + manual prices
 - **V3** ✅ SBN: bonds valued at face value (or a price you set), coupon schedule, coupons auto-posted as income (net of 10% tax); Settings: gross/net coupons, IDX shares/lots
-- **V4** ✅ news: Google News RSS per stock, fetched when opened (every 3h at most), 30 days kept
+- **V4** ✅ news: CNBC Indonesia + Kontan feeds (summary, image, direct link, collected hourly) and Google News per stock (fetched when opened, every 3h at most); 30 days kept
 - **V5** deploy: open signup, email verification, rate limits, nightly backups
 
 v1's milestones (M0–M10) are recorded in `docs/decision_logs/0001`–`0016` on `main`.

@@ -788,9 +788,14 @@ export interface components {
             close: components["schemas"]["Decimal"];
         };
         NewsItem: {
+            /** @description http(s) only; the article itself for publisher feeds, a Google redirect otherwise */
             url: string;
             title: string;
             source: string;
+            /** @description the publisher's own short description; empty for Google News items */
+            summary: string;
+            /** @description https only */
+            image_url?: string;
             /** Format: date-time */
             published_at: string;
         };

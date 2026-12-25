@@ -1439,14 +1439,21 @@ components:
           $ref: '#/components/schemas/Decimal'
     NewsItem:
       type: object
-      required: [url, title, source, published_at]
+      required: [url, title, source, summary, published_at]
       properties:
         url:
           type: string
+          description: http(s) only; the article itself for publisher feeds, a Google redirect otherwise
         title:
           type: string
         source:
           type: string
+        summary:
+          type: string
+          description: the publisher's own short description; empty for Google News items
+        image_url:
+          type: string
+          description: https only
         published_at:
           type: string
           format: date-time

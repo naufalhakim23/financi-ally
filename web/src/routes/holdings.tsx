@@ -1,6 +1,6 @@
 import { convert } from "@financially/domain/fx";
 import { couponSchedule } from "@financially/domain/sbn";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -104,18 +104,27 @@ function News({ h }: { h: Holding }) {
           ) : (
             <ul className="pb-2">
               {news.data.items.map((n) => (
+                // Native disclosure: click a headline to preview it, then open the original.
                 <li key={n.url}>
-                  <a
-                    href={n.url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="hover:bg-surface-container focus-visible:ring-focus-ring block px-3 py-1.5 focus-visible:ring-2 focus-visible:outline-none"
-                  >
-                    <span className="text-body text-ink line-clamp-2">{n.title}</span>
-                    <span className="text-caption text-faint">
-                      {n.source} · {since(n.published_at)}
-                    </span>
-                  </a>
+                  <details className="group/news">
+                    <summary className="hover:bg-surface-container focus-visible:ring-focus-ring block cursor-pointer list-none px-3 py-1.5 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                      <span className="text-body text-ink line-clamp-2 group-open/news:line-clamp-none">{n.title}</span>
+                      <span className="text-caption text-faint">
+                        {n.source} · {since(n.published_at)}
+                      </span>
+                    </summary>
+                    <div className="space-y-2 px-3 pt-1 pb-3">
+                      {n.image_url ? (
+                        <img src={n.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-36 w-full rounded-md object-cover" />
+                      ) : null}
+                      <p className="text-body text-dim">{n.summary || "No summary from this source. Open the article to read it."}</p>
+                      <Button asChild size="sm" variant="outline">
+                        <a href={n.url} target="_blank" rel="noreferrer noopener">
+                          Read on {n.source || "the source"} <ExternalLink />
+                        </a>
+                      </Button>
+                    </div>
+                  </details>
                 </li>
               ))}
             </ul>

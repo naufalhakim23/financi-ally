@@ -35,6 +35,7 @@ type Sources struct {
 	Yahoo         string
 	CoinGecko     string
 	GoogleNewsURL string
+	IDXFeeds      []Feed
 }
 
 func NewSources() *Sources {
@@ -43,6 +44,7 @@ func NewSources() *Sources {
 		Yahoo:         "https://query1.finance.yahoo.com",
 		CoinGecko:     "https://api.coingecko.com/api/v3",
 		GoogleNewsURL: "https://news.google.com",
+		IDXFeeds:      IDXFeeds,
 	}
 }
 

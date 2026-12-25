@@ -42,6 +42,14 @@ func stub(bbca *string) *httptest.Server {
 <item><title>IHSG ditutup melemah - CNBC</title><link>https://n.test/3</link><pubDate>Wed, 23 Dec 2026 02:00:00 GMT</pubDate><source url="https://cnbc.com">CNBC</source></item>
 <item><title>Lama sekali BBCA - Arsip</title><link>https://n.test/old</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate><source url="https://x">Arsip</source></item>
 </channel></rss>`)
+		case r.URL.Path == "/feed":
+			fmt.Fprint(w, `<rss><channel>
+<item><title><![CDATA[BBCA Cetak Laba Rekor]]></title><link>https://pub.test/bbca-laba</link><pubDate>Tue, 22 Dec 2026 16:15:12 +0700</pubDate>
+<description><![CDATA[ <img src="https://img.test/a.jpg"/> Laba bersih Bank Central Asia naik 12% &amp; dividen naik.]]></description>
+<enclosure type="image/jpeg" url="https://img.test/a.jpg"/></item>
+<item><title>BBCA trik</title><link>javascript:alert(1)</link><pubDate>Tue, 22 Dec 2026 16:15:12 +0700</pubDate><description>x</description></item>
+<item><title>Harga emas naik</title><link>https://pub.test/emas</link><pubDate>Tue, 22 Dec 2026 16:15:12 +0700</pubDate><description>Tanpa saham</description></item>
+</channel></rss>`)
 		case r.URL.Path == "/simple/price":
 			fmt.Fprint(w, `{"bitcoin":{"usd":50317.5}}`)
 		default:
@@ -77,7 +85,7 @@ func TestHoldingsAndIsolation(t *testing.T) {
 	bbca := "5950.0"
 	srv := stub(&bbca)
 	defer srv.Close()
-	r := NewRepo(pool, &Sources{Client: srv.Client(), Yahoo: srv.URL, CoinGecko: srv.URL, GoogleNewsURL: srv.URL})
+	r := NewRepo(pool, &Sources{Client: srv.Client(), Yahoo: srv.URL, CoinGecko: srv.URL, GoogleNewsURL: srv.URL, IDXFeeds: []Feed{{srv.URL + "/feed", "CNBC Indonesia"}}})
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -245,13 +253,27 @@ func TestHoldingsAndIsolation(t *testing.T) {
 	newsHits = 0
 	news, fresh, err := r.ListNews(ctx, alice, b.Id, 20)
 	must(err)
-	if !fresh || len(news) != 2 || news[0].Title != "Saham Bank Central Asia menguat" || news[1].Source != "Kontan" {
+	// The publisher's copy of "BBCA cetak laba rekor" wins over Google's (title
+	// match ignores case); the javascript: link and the unrelated item are dropped.
+	if !fresh || len(news) != 2 || news[0].Title != "Saham Bank Central Asia menguat" || news[0].Summary != "" ||
+		news[1].Source != "CNBC Indonesia" || news[1].Url != "https://pub.test/bbca-laba" ||
+		news[1].Summary != "Laba bersih Bank Central Asia naik 12% & dividen naik." || news[1].ImageUrl == nil {
 		t.Fatalf("news = %+v fresh=%v", news, fresh)
 	}
 	news, _, err = r.ListNews(ctx, bob, b.Id, 1)
 	must(err)
 	if len(news) != 1 || newsHits != 1 {
 		t.Fatalf("bob news = %d items after %d fetches", len(news), newsHits)
+	}
+	// The hourly collector files feed items under held IDX stocks; BBCA's are
+	// already stored, so nothing new.
+	if n, err := r.CollectFeedNews(ctx); err != nil || n != 0 {
+		t.Fatalf("collect = %d, %v", n, err)
+	}
+	_, err = pool.Exec(ctx, `DELETE FROM news_items`)
+	must(err)
+	if n, err := r.CollectFeedNews(ctx); err != nil || n != 1 {
+		t.Fatalf("collect after wipe = %d, %v", n, err)
 	}
 	_, _, err = r.ListNews(ctx, bob, fund.Id, 20)
 	wantErr(err, ErrNotFound)

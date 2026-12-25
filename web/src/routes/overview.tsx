@@ -8,9 +8,19 @@ import { Empty, Page } from "@/components/page";
 import { ErrorState, LoadingRows } from "@/components/states";
 import { TransactionList } from "@/components/transaction-list";
 import { Button } from "@/components/ui/button";
-import { authedApi, type AccountKind } from "@/lib/api";
+import { authedApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { errorMessage, KIND_LABEL, netWorth, useAccounts, useMoneyMutation, useNewShortcut, useRates } from "@/lib/money";
+import {
+  BUCKET_LABEL,
+  errorMessage,
+  netWorth,
+  useAccounts,
+  useHoldings,
+  useMoneyMutation,
+  useNewShortcut,
+  useRates,
+  type Bucket,
+} from "@/lib/money";
 
 const BAR = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-chart-6", "bg-chart-7", "bg-chart-8"];
 
@@ -28,11 +38,12 @@ export function OverviewRoute() {
   const base = user?.base_currency ?? "IDR";
   const accounts = useAccounts();
   const rates = useRates();
+  const holdings = useHoldings();
   const [newTx, setNewTx] = useState(false);
   useNewShortcut(() => setNewTx(true));
   const refreshRates = useMoneyMutation(authedApi.refreshFxRates);
 
-  if (accounts.isPending || rates.isPending) return <Page title="Overview"><LoadingRows /></Page>;
+  if (accounts.isPending || rates.isPending || holdings.isPending) return <Page title="Overview"><LoadingRows /></Page>;
   if (accounts.isError) {
     return (
       <Page title="Overview">
@@ -40,7 +51,7 @@ export function OverviewRoute() {
       </Page>
     );
   }
-  if (accounts.data.length === 0) {
+  if (accounts.data.length === 0 && !holdings.data?.length) {
     return (
       <Page title="Overview">
         <Empty>
@@ -50,9 +61,9 @@ export function OverviewRoute() {
     );
   }
 
-  const nw = netWorth(accounts.data, base, rates.data ?? { rates: [], asOf: null });
+  const nw = netWorth(accounts.data, holdings.data ?? [], base, rates.data ?? { rates: [], asOf: null });
   // Allocation shows what you own; debts are already netted in the total.
-  const slices = (Object.entries(nw.byKind) as [AccountKind, number][]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const slices = (Object.entries(nw.byKind) as [Bucket, number][]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
 
   return (
     <Page
@@ -99,7 +110,7 @@ export function OverviewRoute() {
               {slices.map(([k, v], i) => (
                 <li key={k} className="flex items-center gap-1.5">
                   <span className={`size-2 rounded-full ${BAR[i % BAR.length]}`} />
-                  {KIND_LABEL[k]} {Math.round((v / nw.assets) * 100)}%
+                  {BUCKET_LABEL[k]} {Math.round((v / nw.assets) * 100)}%
                 </li>
               ))}
             </ul>

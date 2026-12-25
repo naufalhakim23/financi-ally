@@ -30,6 +30,13 @@ export type CategoryCreate = S["CategoryCreate"];
 export type Transaction = S["Transaction"];
 export type TransactionCreate = S["TransactionCreate"];
 export type TransferCreate = S["TransferCreate"];
+export type Exchange = S["Exchange"];
+export type Instrument = S["Instrument"];
+export type InstrumentCreate = S["InstrumentCreate"];
+export type PriceCreate = S["PriceCreate"];
+export type Trade = S["Trade"];
+export type TradeCreate = S["TradeCreate"];
+export type Holding = S["Holding"];
 
 // Same origin, always: the SPA is served next to the API behind a proxy that
 // maps /api → the Go server (vite.config.ts does the same in dev). That is what
@@ -207,4 +214,15 @@ export const authedApi = {
   deleteTransaction: (id: string) =>
     authed(() => client.DELETE("/transactions/{id}", { params: { path: { id } } })),
   createTransfer: (body: TransferCreate) => authed(() => client.POST("/transfers", { body })),
+
+  listInstruments: () => authed(() => client.GET("/instruments")),
+  createInstrument: (body: InstrumentCreate) => authed(() => client.POST("/instruments", { body })),
+  setPrice: ({ id, ...body }: PriceCreate & { id: string }) =>
+    authed(() => client.POST("/instruments/{id}/prices", { params: { path: { id } }, body })),
+  refreshPrices: () => authed(() => client.POST("/prices/refresh")),
+  listTrades: (instrumentId?: string) =>
+    authed(() => client.GET("/trades", { params: { query: { instrument_id: instrumentId } } })),
+  createTrade: (body: TradeCreate) => authed(() => client.POST("/trades", { body })),
+  deleteTrade: (id: string) => authed(() => client.DELETE("/trades/{id}", { params: { path: { id } } })),
+  listHoldings: () => authed(() => client.GET("/holdings")),
 };

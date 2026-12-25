@@ -1,0 +1,4 @@
+DROP VIEW IF EXISTS positions;
+DROP TABLE IF EXISTS trades;
+DROP TABLE IF EXISTS prices;
+DROP TABLE IF EXISTS instruments;

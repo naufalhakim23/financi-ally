@@ -5,9 +5,19 @@ import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { authedApi, type Account, type AccountKind } from "@/lib/api";
+import { authedApi, type Account, type AccountKind, type Exchange, type Instrument } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { KIND_LABEL, KINDS, isLiability, today, useAccounts, useCategories, useMoneyMutation } from "@/lib/money";
+import {
+  EXCHANGE_LABEL,
+  KIND_LABEL,
+  KINDS,
+  isLiability,
+  today,
+  useAccounts,
+  useCategories,
+  useInstruments,
+  useMoneyMutation,
+} from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 // ponytail: native <select> instead of the radix Select; it is keyboard- and
@@ -306,6 +316,179 @@ export function TransactionDialog({
               </option>
             ))}
         </SelectField>
+      ) : null}
+      <Field label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+    </FormDialog>
+  );
+}
+
+// --- trade ------------------------------------------------------------------
+
+/** "1,250.5" → "1250.5"; null when it is not a positive decimal. */
+function parseDecimal(raw: string): string | null {
+  const v = raw.replace(/[,_ ]/g, "");
+  return /^\d+(\.\d+)?$/.test(v) && Number(v) > 0 ? v : null;
+}
+
+const NEW = "__new";
+const SIDES = [
+  { value: "buy" as const, label: "Buy" },
+  { value: "sell" as const, label: "Sell" },
+];
+
+/**
+ * Record a buy or sell. The instrument list ends in "Add new…", which looks
+ * the ticker up at the price source (or makes a manual one) before the trade
+ * is saved, so adding a first holding is one form.
+ */
+export function TradeDialog({
+  open,
+  onOpenChange,
+  instrumentId,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  instrumentId?: string;
+}) {
+  const accounts = (useAccounts().data ?? []).filter((a) => !a.archived);
+  const instruments = useInstruments().data ?? [];
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [pick, setPick] = useState(instrumentId ?? "");
+  const [exchange, setExchange] = useState<Exchange>("IDX");
+  const [symbol, setSymbol] = useState("");
+  const [name, setName] = useState("");
+  const [currency, setCurrency] = useState("IDR");
+  const [accountId, setAccountId] = useState("");
+  const [date, setDate] = useState(today);
+  const [qty, setQty] = useState("");
+  const [price, setPrice] = useState("");
+  const [fee, setFee] = useState("");
+  const [note, setNote] = useState("");
+
+  const adding = pick === NEW || instruments.length === 0;
+  const inst = adding ? undefined : (instruments.find((i) => i.id === pick) ?? instruments[0]);
+  const cur = inst?.currency ?? (exchange === "MANUAL" ? currency.toUpperCase() : exchange === "IDX" ? "IDR" : "USD");
+  // Brokerage and wallet accounts first: that's where positions usually sit.
+  const sorted = [...accounts].sort(
+    (a, b) => Number(!["brokerage", "crypto_wallet"].includes(a.kind)) - Number(!["brokerage", "crypto_wallet"].includes(b.kind)),
+  );
+  const account = sorted.find((a) => a.id === accountId) ?? sorted[0];
+  const q = parseDecimal(qty);
+  const p = price.trim() === "0" ? "0" : parseDecimal(price);
+  const f = fee.trim() ? parseAmount(cur, fee) : { minor: 0, error: null };
+
+  const reset = () => {
+    onOpenChange(false);
+    setQty("");
+    setPrice("");
+    setFee("");
+    setNote("");
+    setSymbol("");
+    setName("");
+    if (pick === NEW) setPick("");
+  };
+  const save = useMoneyMutation(
+    async () => {
+      let target: Instrument | undefined = inst;
+      if (!target) {
+        const manual = exchange === "MANUAL";
+        target = await authedApi.createInstrument({
+          exchange,
+          symbol: symbol.trim(),
+          name: manual ? name.trim() : undefined,
+          currency: manual ? currency.trim() : undefined,
+        });
+        setPick(target.id); // a failed trade below keeps the new instrument picked
+      }
+      return authedApi.createTrade({
+        account_id: account!.id,
+        instrument_id: target.id,
+        date,
+        side,
+        qty: q!,
+        price: p!,
+        fee_minor: f.minor ?? 0,
+        note: note.trim() || undefined,
+      });
+    },
+    { onSuccess: reset },
+  );
+
+  const invalid =
+    !account ||
+    !q ||
+    !p ||
+    f.minor === null ||
+    !date ||
+    (adding && (!symbol.trim() || (exchange === "MANUAL" && (!name.trim() || !/^[a-z]{3}$/i.test(currency.trim())))));
+  const total = q && p ? Number(q) * Number(p) : null;
+
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New trade"
+      submitLabel="Save"
+      disabled={invalid || save.isPending}
+      onSubmit={() => save.mutate(undefined)}
+    >
+      <SegmentedControl name="trade-side" label="Side" value={side} options={SIDES} onChange={setSide} className="w-full [&>label]:flex-1" />
+      <SelectField label="Instrument" value={adding ? NEW : (inst?.id ?? "")} onChange={(e) => setPick(e.target.value)}>
+        {instruments.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.symbol} · {i.name}
+          </option>
+        ))}
+        <option value={NEW}>Add new…</option>
+      </SelectField>
+      {adding ? (
+        <div className="border-outline space-y-3 rounded-md border p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <SelectField label="Market" value={exchange} onChange={(e) => setExchange(e.target.value as Exchange)}>
+              {(Object.keys(EXCHANGE_LABEL) as Exchange[]).map((x) => (
+                <option key={x} value={x}>
+                  {EXCHANGE_LABEL[x]}
+                </option>
+              ))}
+            </SelectField>
+            <Field
+              label="Symbol"
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value)}
+              placeholder={{ IDX: "BBCA", US: "AAPL", CRYPTO: "BTC", MANUAL: "SUCOR-MM" }[exchange]}
+              autoFocus
+              className="font-mono"
+            />
+          </div>
+          {exchange === "MANUAL" ? (
+            <div className="grid grid-cols-[1fr_6rem] gap-3">
+              <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sucorinvest Money Market" />
+              <Field label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={3} className="font-mono" />
+            </div>
+          ) : (
+            <p className="text-caption text-faint">Name, currency and today's price are looked up when you save.</p>
+          )}
+        </div>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3">
+        <SelectField label="Account" value={account?.id ?? ""} onChange={(e) => setAccountId(e.target.value)}>
+          {sorted.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </SelectField>
+        <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Quantity" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} className="font-mono" hint="Shares, not lots" />
+        <Field label={`Price (${cur})`} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className="font-mono" />
+        <Field label="Fee" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} error={f.error} placeholder="0" className="font-mono" />
+      </div>
+      {total !== null ? (
+        <p className="text-caption text-dim font-mono">
+          Total {total.toLocaleString(undefined, { maximumFractionDigits: 8 })} {cur} (cash is not moved; record a transfer if it should be)
+        </p>
       ) : null}
       <Field label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
     </FormDialog>

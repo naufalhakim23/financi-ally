@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
 
-import { authedApi, HTTPError, type Account, type AccountKind } from "./api";
+import { authedApi, HTTPError, type Account, type AccountKind, type Exchange, type Holding } from "./api";
 import { qk } from "./query";
 
 export const KIND_LABEL: Record<AccountKind, string> = {
@@ -17,6 +17,17 @@ export const KIND_LABEL: Record<AccountKind, string> = {
   other: "Other",
 };
 export const KINDS = Object.keys(KIND_LABEL) as AccountKind[];
+
+export const EXCHANGE_LABEL: Record<Exchange, string> = {
+  IDX: "IDX stock",
+  US: "US stock",
+  CRYPTO: "Crypto",
+  MANUAL: "Manual (price it yourself)",
+};
+
+/** Overview's allocation buckets: account kinds plus everything held. */
+export type Bucket = AccountKind | "holdings";
+export const BUCKET_LABEL: Record<Bucket, string> = { ...KIND_LABEL, holdings: "Investments" };
 export const isLiability = (k: AccountKind) => k === "credit_card" || k === "loan";
 
 /** Local calendar date as YYYY-MM-DD; toISOString would give UTC's date. */
@@ -40,6 +51,18 @@ export const useTransactions = (accountId?: string, limit?: number) =>
     queryKey: [...qk.transactions(accountId), limit ?? 100],
     queryFn: () => authedApi.listTransactions({ account_id: accountId, limit }).then((r) => r.transactions),
   });
+
+export const useInstruments = () =>
+  useQuery({ queryKey: qk.instruments, queryFn: () => authedApi.listInstruments().then((r) => r.instruments) });
+
+export const useHoldings = () =>
+  useQuery({ queryKey: qk.holdings, queryFn: () => authedApi.listHoldings().then((r) => r.holdings) });
+
+export const useTrades = (instrumentId?: string) =>
+  useQuery({ queryKey: qk.trades(instrumentId), queryFn: () => authedApi.listTrades(instrumentId).then((r) => r.trades) });
+
+/** What a holding is worth in its own currency. Unpriced: at cost. */
+export const holdingValue = (h: Holding) => h.value_minor ?? h.cost_minor;
 
 export function useRates() {
   return useQuery({
@@ -66,25 +89,34 @@ export type NetWorth = {
   assets: number;
   liabilities: number; // <= 0
   total: number;
-  byKind: Partial<Record<AccountKind, number>>;
-  /** Accounts whose currency has no rate yet; left out of the totals. */
-  unconverted: Account[];
+  byKind: Partial<Record<Bucket, number>>;
+  /** Accounts and holdings whose currency has no rate yet; left out of the totals. */
+  unconverted: { name: string; currency: string }[];
 };
 
-/** Net worth in the base currency. Balances are signed, so debts subtract themselves. */
-export function netWorth(accounts: Account[], base: string, rates: RateTable): NetWorth {
+/**
+ * Net worth in the base currency: account balances plus holdings at their
+ * latest price. Balances are signed, so debts subtract themselves.
+ *
+ * ponytail: computed in the browser from data it already has. Move it to the
+ * server when something other than this screen needs the number (history,
+ * export), since float display rounding is fine here but not there.
+ */
+export function netWorth(accounts: Account[], holdings: Holding[], base: string, rates: RateTable): NetWorth {
   const out: NetWorth = { assets: 0, liabilities: 0, total: 0, byKind: {}, unconverted: [] };
-  for (const a of accounts) {
-    const v = convert(a.balance_minor, a.currency, base, rates);
+  const add = (bucket: Bucket, name: string, currency: string, minor: number) => {
+    const v = convert(minor, currency, base, rates);
     if (v === null) {
-      out.unconverted.push(a);
-      continue;
+      out.unconverted.push({ name, currency });
+      return;
     }
     if (v < 0) out.liabilities += v;
     else out.assets += v;
-    out.byKind[a.kind] = (out.byKind[a.kind] ?? 0) + v;
+    out.byKind[bucket] = (out.byKind[bucket] ?? 0) + v;
     out.total += v;
-  }
+  };
+  for (const a of accounts) add(a.kind, a.name, a.currency, a.balance_minor);
+  for (const h of holdings) add("holdings", h.instrument.symbol, h.instrument.currency, holdingValue(h));
   return out;
 }
 

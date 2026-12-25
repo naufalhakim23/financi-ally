@@ -15,6 +15,7 @@ import (
 	"github.com/naufalhakim23/financi-ally/backend/internal/db"
 	"github.com/naufalhakim23/financi-ally/backend/internal/finance"
 	"github.com/naufalhakim23/financi-ally/backend/internal/fx"
+	"github.com/naufalhakim23/financi-ally/backend/internal/holdings"
 )
 
 // ServerImpl implements api.StrictServerInterface.
@@ -23,11 +24,12 @@ type ServerImpl struct {
 	svc   *auth.Service
 	fxSvc *fx.Service
 	fin   *finance.Repo
+	hold  *holdings.Repo
 }
 
 // NewServerImpl wires the handler with its dependencies.
 func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service) *ServerImpl {
-	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, fin: finance.NewRepo(pool.Pool)}
+	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources())}
 }
 
 // Compile-time interface satisfaction; breaks at build if the generated

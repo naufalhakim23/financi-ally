@@ -1,9 +1,216 @@
+import { convert } from "@financially/domain/fx";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useSearchParams } from "react-router";
+
+import { Amount } from "@/components/money";
+import { TradeDialog } from "@/components/money-forms";
 import { Empty, Page } from "@/components/page";
+import { ErrorState, LoadingRows } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { authedApi, type Holding } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import {
+  errorMessage,
+  holdingValue,
+  today,
+  useAccounts,
+  useHoldings,
+  useMoneyMutation,
+  useNewShortcut,
+  useRates,
+  useTrades,
+} from "@/lib/money";
+import { cn } from "@/lib/utils";
+
+const num = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 8 });
+const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+
+function pnl(h: Holding): number | null {
+  return h.value_minor !== undefined && h.cost_minor > 0 ? (h.value_minor - h.cost_minor) / h.cost_minor : null;
+}
+
+/** The selected holding's trades, plus a price form for manual instruments. News lands here in V4. */
+function Detail({ h }: { h: Holding }) {
+  const trades = useTrades(h.instrument.id);
+  const accounts = useAccounts().data ?? [];
+  const del = useMoneyMutation(authedApi.deleteTrade);
+  const [close, setClose] = useState("");
+  const setPrice = useMoneyMutation(authedApi.setPrice, { onSuccess: () => setClose("") });
+
+  return (
+    <section className="min-w-0">
+      <header className="border-outline border-b px-3 py-2">
+        <h2 className="text-body-lg text-ink font-semibold">
+          {h.instrument.symbol} <span className="text-label text-dim font-normal">{h.instrument.name}</span>
+        </h2>
+        <p className="text-caption text-faint">
+          {h.price ? `Last ${num(h.price)} ${h.instrument.currency} on ${h.price_date}` : "No price yet: valued at cost"}
+        </p>
+      </header>
+
+      {h.instrument.exchange === "MANUAL" ? (
+        <form
+          className="border-outline flex items-center gap-2 border-b px-3 py-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = close.replace(/[,_ ]/g, "");
+            if (Number(v) > 0) setPrice.mutate({ id: h.instrument.id, date: today(), close: v });
+          }}
+        >
+          <Input
+            value={close}
+            onChange={(e) => setClose(e.target.value)}
+            inputMode="decimal"
+            placeholder={`Today's price (${h.instrument.currency})`}
+            aria-label="Today's price"
+            className="h-8 font-mono"
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={!(Number(close.replace(/[,_ ]/g, "")) > 0) || setPrice.isPending}>
+            Set price
+          </Button>
+        </form>
+      ) : null}
+
+      {trades.isPending ? (
+        <LoadingRows rows={3} className="p-3" />
+      ) : trades.isError ? (
+        <ErrorState message={errorMessage(trades.error)} onRetry={() => void trades.refetch()} className="m-3" />
+      ) : (
+        <ul className="divide-outline divide-y">
+          {trades.data.map((t) => (
+            <li key={t.id} className="group hover:bg-surface-container flex h-10 items-center gap-3 px-3">
+              <span className="text-caption text-faint w-12 shrink-0 font-mono">{dateFmt.format(new Date(`${t.date}T00:00:00`))}</span>
+              <span className={cn("text-label w-8", t.side === "buy" ? "text-success-strong" : "text-error-strong")}>
+                {t.side === "buy" ? "Buy" : "Sell"}
+              </span>
+              <span className="text-body text-ink flex-1 truncate font-mono">
+                {num(t.qty)} × {num(t.price)}
+              </span>
+              <span className="text-caption text-dim hidden truncate sm:block">
+                {accounts.find((a) => a.id === t.account_id)?.name}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Delete trade"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                disabled={del.isPending}
+                onClick={() => del.mutate(t.id)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 export function HoldingsRoute() {
+  const { user } = useAuth();
+  const base = user?.base_currency ?? "IDR";
+  const holdings = useHoldings();
+  const rates = useRates().data ?? { rates: [], asOf: null };
+  const [params, setParams] = useSearchParams();
+  const [newTrade, setNewTrade] = useState(false);
+  useNewShortcut(() => setNewTrade(true));
+  const refresh = useMoneyMutation(authedApi.refreshPrices);
+
+  const list = holdings.data ?? [];
+  const selected = list.find((h) => h.instrument.id === params.get("id")) ?? list[0];
+
+  const actions = (
+    <div className="flex gap-2">
+      <Button size="sm" variant="outline" onClick={() => refresh.mutate(undefined)} disabled={refresh.isPending} title="Fetch today's prices">
+        <RefreshCw className={cn(refresh.isPending && "animate-spin")} /> Prices
+      </Button>
+      <Button size="sm" onClick={() => setNewTrade(true)} title="New trade (N)">
+        <Plus /> Trade
+      </Button>
+    </div>
+  );
+
   return (
-    <Page title="Holdings">
-      <Empty>Stocks, bonds and crypto land in V2, news in V4.</Empty>
+    <Page title="Holdings" actions={actions}>
+      <TradeDialog key={selected?.instrument.id} open={newTrade} onOpenChange={setNewTrade} instrumentId={selected?.instrument.id} />
+
+      {holdings.isPending ? (
+        <LoadingRows />
+      ) : holdings.isError ? (
+        <ErrorState message={errorMessage(holdings.error)} onRetry={() => void holdings.refetch()} />
+      ) : list.length === 0 ? (
+        <Empty>No holdings yet. Press N to record your first buy: an IDX or US stock, crypto, or anything you price yourself.</Empty>
+      ) : (
+        <div className="border-outline bg-surface grid min-h-[60vh] overflow-hidden rounded-lg border lg:grid-cols-[1fr_22rem]">
+          <div className="overflow-x-auto lg:border-outline lg:border-r">
+            <table className="w-full text-left">
+              <thead className="text-caption text-faint border-outline border-b">
+                <tr>
+                  <th className="px-3 py-2 font-normal">Instrument</th>
+                  <th className="px-3 py-2 text-right font-normal">Qty</th>
+                  <th className="px-3 py-2 text-right font-normal">Avg cost</th>
+                  <th className="px-3 py-2 text-right font-normal">Price</th>
+                  <th className="px-3 py-2 text-right font-normal">Value ({base})</th>
+                  <th className="px-3 py-2 text-right font-normal">P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody className="divide-outline divide-y">
+                {list.map((h) => {
+                  const v = convert(holdingValue(h), h.instrument.currency, base, rates);
+                  const r = pnl(h);
+                  const on = h.instrument.id === selected?.instrument.id;
+                  return (
+                    <tr
+                      key={h.instrument.id}
+                      onClick={() => setParams({ id: h.instrument.id }, { replace: true })}
+                      className={cn("cursor-pointer", on ? "bg-surface-container-high" : "hover:bg-surface-container")}
+                    >
+                      <td className="px-3 py-2">
+                        {/* The button makes the row reachable by keyboard; the row click is a mouse shortcut. */}
+                        <button
+                          type="button"
+                          aria-current={on}
+                          className="focus-visible:ring-focus-ring block text-left focus-visible:ring-2 focus-visible:outline-none"
+                        >
+                          <span className="text-body text-ink block font-mono">{h.instrument.symbol}</span>
+                          <span className="text-caption text-faint block max-w-48 truncate">{h.instrument.name}</span>
+                        </button>
+                      </td>
+                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{num(h.qty)}</td>
+                      <td className="text-body text-dim px-3 py-2 text-right font-mono">{num(h.avg_cost)}</td>
+                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{h.price ? num(h.price) : "—"}</td>
+                      <td className="px-3 py-2 text-right">
+                        {v === null ? (
+                          <span className="text-caption text-warning-strong">no {h.instrument.currency} rate</span>
+                        ) : (
+                          <Amount currency={base} minor={v} size="sm" />
+                        )}
+                      </td>
+                      <td
+                        className={cn(
+                          "text-body px-3 py-2 text-right font-mono",
+                          r === null ? "text-faint" : r >= 0 ? "text-success-strong" : "text-error-strong",
+                        )}
+                      >
+                        {r === null ? "—" : `${r >= 0 ? "+" : ""}${(r * 100).toFixed(1)}%`}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {refresh.data?.failed.length ? (
+              <p role="status" className="text-caption text-warning-strong px-3 py-2">
+                No price from the source for {refresh.data.failed.join(", ")}. Last stored prices are kept.
+              </p>
+            ) : null}
+          </div>
+          {selected ? <Detail h={selected} /> : null}
+        </div>
+      )}
     </Page>
   );
 }

@@ -818,6 +818,99 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /instruments/{id}/chart:
+    get:
+      operationId: getChart
+      tags: [holdings]
+      summary: Daily candles, up to five years (Yahoo; CoinGecko closes for crypto; stored prices otherwise)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: oldest first; empty when no history is known
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chart'
+        '404':
+          description: not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /instruments/{id}/fundamentals:
+    get:
+      operationId: getFundamentals
+      tags: [holdings]
+      summary: Valuation and analyst figures for a stock (Yahoo, refreshed daily)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: available is false for crypto, SBN and manual instruments, or when the source is down
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fundamentals'
+        '404':
+          description: not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /portfolio/history:
+    get:
+      operationId: getPortfolioHistory
+      tags: [holdings]
+      summary: Daily market value of the caller's holdings from the first trade to today, and what was put in
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: currency
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Z]{3}$'
+            default: IDR
+      responses:
+        '200':
+          description: one point per calendar day; empty with no trades
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioHistory'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /instruments/{id}/prices:
     post:
       operationId: setPrice
@@ -1437,6 +1530,132 @@ components:
           format: date
         close:
           $ref: '#/components/schemas/Decimal'
+    Candle:
+      type: object
+      required: [date, open, high, low, close]
+      properties:
+        date:
+          type: string
+          format: date
+        open:
+          type: number
+          format: double
+        high:
+          type: number
+          format: double
+        low:
+          type: number
+          format: double
+        close:
+          type: number
+          format: double
+        volume:
+          type: integer
+          format: int64
+    Chart:
+      type: object
+      required: [candles, ohlc]
+      description: display only; numbers are floats, not ledger amounts
+      properties:
+        candles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Candle'
+        ohlc:
+          type: boolean
+          description: false when only closes are known (crypto, SBN, manual); draw a line
+    Fundamentals:
+      type: object
+      required: [available]
+      properties:
+        available:
+          type: boolean
+        currency:
+          type: string
+        pe:
+          type: number
+          format: double
+          description: trailing price to earnings
+        pb:
+          type: number
+          format: double
+        roe:
+          type: number
+          format: double
+          description: fraction, 0.21 is 21%
+        net_margin:
+          type: number
+          format: double
+          description: fraction
+        dividend_yield:
+          type: number
+          format: double
+          description: fraction
+        eps:
+          type: number
+          format: double
+        revenue:
+          type: number
+          format: double
+        market_cap:
+          type: number
+          format: double
+        target_mean:
+          type: number
+          format: double
+          description: analysts' mean price target
+        target_low:
+          type: number
+          format: double
+        target_high:
+          type: number
+          format: double
+        analysts:
+          type: integer
+        recommendation:
+          type: string
+          description: Yahoo's consensus key, e.g. buy, hold, strong_buy
+    PortfolioPoint:
+      type: object
+      required: [date, value, invested]
+      properties:
+        date:
+          type: string
+          format: date
+        value:
+          type: number
+          format: double
+          description: market value of the holdings that day, in the requested currency
+        invested:
+          type: number
+          format: double
+          description: buys minus sells to date, at trade prices and that day's FX
+    PortfolioHistory:
+      type: object
+      required: [currency, points, missing, drift, volatility, sample_days]
+      properties:
+        currency:
+          type: string
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortfolioPoint'
+        missing:
+          type: array
+          items:
+            type: string
+          description: symbols with no price history; valued at their last trade price
+        drift:
+          type: number
+          format: double
+          description: annual log return of today's mix, held back over the sample
+        volatility:
+          type: number
+          format: double
+          description: annual standard deviation of those log returns
+        sample_days:
+          type: integer
+          description: calendar days the drift and volatility come from; under 90 is too few to project
     NewsItem:
       type: object
       required: [url, title, source, summary, published_at]

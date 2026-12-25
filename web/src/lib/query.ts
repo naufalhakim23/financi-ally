@@ -44,4 +44,8 @@ export const qk = {
   holdings: ["money", "holdings"] as const,
   trades: (instrumentId?: string) => ["money", "trades", instrumentId ?? "all"] as const,
   news: (instrumentId: string) => ["news", instrumentId] as const,
+  chart: (instrumentId: string) => ["chart", instrumentId] as const,
+  fundamentals: (instrumentId: string) => ["fundamentals", instrumentId] as const,
+  // Under "money" so a new trade refetches it with everything else.
+  portfolioHistory: (currency: string) => ["money", "portfolio-history", currency] as const,
 };

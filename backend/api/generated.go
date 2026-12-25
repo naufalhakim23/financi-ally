@@ -240,6 +240,16 @@ type AuthResponse struct {
 	User         User   `json:"user"`
 }
 
+// Candle defines model for Candle.
+type Candle struct {
+	Close  float64            `json:"close"`
+	Date   openapi_types.Date `json:"date"`
+	High   float64            `json:"high"`
+	Low    float64            `json:"low"`
+	Open   float64            `json:"open"`
+	Volume *int64             `json:"volume,omitempty"`
+}
+
 // Category defines model for Category.
 type Category struct {
 	Id   openapi_types.UUID `json:"id"`
@@ -259,6 +269,14 @@ type CategoryKind string
 // CategoryList defines model for CategoryList.
 type CategoryList struct {
 	Categories []Category `json:"categories"`
+}
+
+// Chart display only; numbers are floats, not ledger amounts
+type Chart struct {
+	Candles []Candle `json:"candles"`
+
+	// Ohlc false when only closes are known (crypto, SBN, manual); draw a line
+	Ohlc bool `json:"ohlc"`
 }
 
 // Decimal non-negative decimal as a string, e.g. "0.0025" or "9875"
@@ -283,6 +301,37 @@ type Exchange string
 // ForgotPasswordRequest defines model for ForgotPasswordRequest.
 type ForgotPasswordRequest struct {
 	Email openapi_types.Email `json:"email"`
+}
+
+// Fundamentals defines model for Fundamentals.
+type Fundamentals struct {
+	Analysts  *int    `json:"analysts,omitempty"`
+	Available bool    `json:"available"`
+	Currency  *string `json:"currency,omitempty"`
+
+	// DividendYield fraction
+	DividendYield *float64 `json:"dividend_yield,omitempty"`
+	Eps           *float64 `json:"eps,omitempty"`
+	MarketCap     *float64 `json:"market_cap,omitempty"`
+
+	// NetMargin fraction
+	NetMargin *float64 `json:"net_margin,omitempty"`
+	Pb        *float64 `json:"pb,omitempty"`
+
+	// Pe trailing price to earnings
+	Pe *float64 `json:"pe,omitempty"`
+
+	// Recommendation Yahoo's consensus key, e.g. buy, hold, strong_buy
+	Recommendation *string  `json:"recommendation,omitempty"`
+	Revenue        *float64 `json:"revenue,omitempty"`
+
+	// Roe fraction, 0.21 is 21%
+	Roe        *float64 `json:"roe,omitempty"`
+	TargetHigh *float64 `json:"target_high,omitempty"`
+	TargetLow  *float64 `json:"target_low,omitempty"`
+
+	// TargetMean analysts' mean price target
+	TargetMean *float64 `json:"target_mean,omitempty"`
 }
 
 // FxRate defines model for FxRate.
@@ -449,6 +498,35 @@ type NewsList struct {
 	Items []NewsItem `json:"items"`
 }
 
+// PortfolioHistory defines model for PortfolioHistory.
+type PortfolioHistory struct {
+	Currency string `json:"currency"`
+
+	// Drift annual log return of today's mix, held back over the sample
+	Drift float64 `json:"drift"`
+
+	// Missing symbols with no price history; valued at their last trade price
+	Missing []string         `json:"missing"`
+	Points  []PortfolioPoint `json:"points"`
+
+	// SampleDays calendar days the drift and volatility come from; under 90 is too few to project
+	SampleDays int `json:"sample_days"`
+
+	// Volatility annual standard deviation of those log returns
+	Volatility float64 `json:"volatility"`
+}
+
+// PortfolioPoint defines model for PortfolioPoint.
+type PortfolioPoint struct {
+	Date openapi_types.Date `json:"date"`
+
+	// Invested buys minus sells to date, at trade prices and that day's FX
+	Invested float64 `json:"invested"`
+
+	// Value market value of the holdings that day, in the requested currency
+	Value float64 `json:"value"`
+}
+
 // Price defines model for Price.
 type Price struct {
 	// Close non-negative decimal as a string, e.g. "0.0025" or "9875"
@@ -606,6 +684,11 @@ type ListNewsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetPortfolioHistoryParams defines parameters for GetPortfolioHistory.
+type GetPortfolioHistoryParams struct {
+	Currency *string `form:"currency,omitempty" json:"currency,omitempty"`
+}
+
 // ListTradesParams defines parameters for ListTrades.
 type ListTradesParams struct {
 	InstrumentId *openapi_types.UUID `form:"instrument_id,omitempty" json:"instrument_id,omitempty"`
@@ -730,12 +813,21 @@ type ServerInterface interface {
 	// CreateInstrument Add an instrument, or return the existing public one
 	// (POST /instruments)
 	CreateInstrument(w http.ResponseWriter, r *http.Request)
+	// GetChart Daily candles, up to five years (Yahoo; CoinGecko closes for crypto; stored prices otherwise)
+	// (GET /instruments/{id}/chart)
+	GetChart(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetFundamentals Valuation and analyst figures for a stock (Yahoo, refreshed daily)
+	// (GET /instruments/{id}/fundamentals)
+	GetFundamentals(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListNews Recent headlines for a stock (Google News, refreshed every few hours)
 	// (GET /instruments/{id}/news)
 	ListNews(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListNewsParams)
 	// SetPrice Set a price by hand on one of my manual instruments
 	// (POST /instruments/{id}/prices)
 	SetPrice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetPortfolioHistory Daily market value of the caller's holdings from the first trade to today, and what was put in
+	// (GET /portfolio/history)
+	GetPortfolioHistory(w http.ResponseWriter, r *http.Request, params GetPortfolioHistoryParams)
 	// RefreshPrices Fetch the latest close for every public instrument
 	// (POST /prices/refresh)
 	RefreshPrices(w http.ResponseWriter, r *http.Request)
@@ -898,6 +990,18 @@ func (_ Unimplemented) CreateInstrument(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetChart Daily candles, up to five years (Yahoo; CoinGecko closes for crypto; stored prices otherwise)
+// (GET /instruments/{id}/chart)
+func (_ Unimplemented) GetChart(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetFundamentals Valuation and analyst figures for a stock (Yahoo, refreshed daily)
+// (GET /instruments/{id}/fundamentals)
+func (_ Unimplemented) GetFundamentals(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListNews Recent headlines for a stock (Google News, refreshed every few hours)
 // (GET /instruments/{id}/news)
 func (_ Unimplemented) ListNews(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListNewsParams) {
@@ -907,6 +1011,12 @@ func (_ Unimplemented) ListNews(w http.ResponseWriter, r *http.Request, id opena
 // SetPrice Set a price by hand on one of my manual instruments
 // (POST /instruments/{id}/prices)
 func (_ Unimplemented) SetPrice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPortfolioHistory Daily market value of the caller's holdings from the first trade to today, and what was put in
+// (GET /portfolio/history)
+func (_ Unimplemented) GetPortfolioHistory(w http.ResponseWriter, r *http.Request, params GetPortfolioHistoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1348,6 +1458,58 @@ func (siw *ServerInterfaceWrapper) CreateInstrument(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetChart operation middleware
+func (siw *ServerInterfaceWrapper) GetChart(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChart(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFundamentals operation middleware
+func (siw *ServerInterfaceWrapper) GetFundamentals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFundamentals(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListNews operation middleware
 func (siw *ServerInterfaceWrapper) ListNews(w http.ResponseWriter, r *http.Request) {
 
@@ -1407,6 +1569,39 @@ func (siw *ServerInterfaceWrapper) SetPrice(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetPrice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPortfolioHistory operation middleware
+func (siw *ServerInterfaceWrapper) GetPortfolioHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPortfolioHistoryParams
+
+	// ------------- Optional query parameter "currency" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "currency", r.URL.Query(), &params.Currency, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "currency"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "currency", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPortfolioHistory(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1793,6 +1988,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/instruments/{id}/news", wrapper.ListNews)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/instruments/{id}/chart", wrapper.GetChart)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/instruments/{id}/fundamentals", wrapper.GetFundamentals)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portfolio/history", wrapper.GetPortfolioHistory)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/instruments/{id}/prices", wrapper.SetPrice)
@@ -2803,6 +3007,106 @@ func (response CreateInstrument409JSONResponse) VisitCreateInstrumentResponse(w 
 	return err
 }
 
+type GetChartRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetChartResponseObject interface {
+	VisitGetChartResponse(w http.ResponseWriter) error
+}
+
+type GetChart200JSONResponse Chart
+
+func (response GetChart200JSONResponse) VisitGetChartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChart401JSONResponse Error
+
+func (response GetChart401JSONResponse) VisitGetChartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChart404JSONResponse Error
+
+func (response GetChart404JSONResponse) VisitGetChartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFundamentalsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetFundamentalsResponseObject interface {
+	VisitGetFundamentalsResponse(w http.ResponseWriter) error
+}
+
+type GetFundamentals200JSONResponse Fundamentals
+
+func (response GetFundamentals200JSONResponse) VisitGetFundamentalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFundamentals401JSONResponse Error
+
+func (response GetFundamentals401JSONResponse) VisitGetFundamentalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFundamentals404JSONResponse Error
+
+func (response GetFundamentals404JSONResponse) VisitGetFundamentalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListNewsRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params ListNewsParams
@@ -2915,6 +3219,42 @@ func (response SetPrice404JSONResponse) VisitSetPriceResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPortfolioHistoryRequestObject struct {
+	Params GetPortfolioHistoryParams
+}
+
+type GetPortfolioHistoryResponseObject interface {
+	VisitGetPortfolioHistoryResponse(w http.ResponseWriter) error
+}
+
+type GetPortfolioHistory200JSONResponse PortfolioHistory
+
+func (response GetPortfolioHistory200JSONResponse) VisitGetPortfolioHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPortfolioHistory401JSONResponse Error
+
+func (response GetPortfolioHistory401JSONResponse) VisitGetPortfolioHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3374,12 +3714,21 @@ type StrictServerInterface interface {
 	// CreateInstrument Add an instrument, or return the existing public one
 	// (POST /instruments)
 	CreateInstrument(ctx context.Context, request CreateInstrumentRequestObject) (CreateInstrumentResponseObject, error)
+	// GetChart Daily candles, up to five years (Yahoo; CoinGecko closes for crypto; stored prices otherwise)
+	// (GET /instruments/{id}/chart)
+	GetChart(ctx context.Context, request GetChartRequestObject) (GetChartResponseObject, error)
+	// GetFundamentals Valuation and analyst figures for a stock (Yahoo, refreshed daily)
+	// (GET /instruments/{id}/fundamentals)
+	GetFundamentals(ctx context.Context, request GetFundamentalsRequestObject) (GetFundamentalsResponseObject, error)
 	// ListNews Recent headlines for a stock (Google News, refreshed every few hours)
 	// (GET /instruments/{id}/news)
 	ListNews(ctx context.Context, request ListNewsRequestObject) (ListNewsResponseObject, error)
 	// SetPrice Set a price by hand on one of my manual instruments
 	// (POST /instruments/{id}/prices)
 	SetPrice(ctx context.Context, request SetPriceRequestObject) (SetPriceResponseObject, error)
+	// GetPortfolioHistory Daily market value of the caller's holdings from the first trade to today, and what was put in
+	// (GET /portfolio/history)
+	GetPortfolioHistory(ctx context.Context, request GetPortfolioHistoryRequestObject) (GetPortfolioHistoryResponseObject, error)
 	// RefreshPrices Fetch the latest close for every public instrument
 	// (POST /prices/refresh)
 	RefreshPrices(ctx context.Context, request RefreshPricesRequestObject) (RefreshPricesResponseObject, error)
@@ -4060,6 +4409,58 @@ func (sh *strictHandler) CreateInstrument(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// GetChart operation middleware
+func (sh *strictHandler) GetChart(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetChartRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetChart(ctx, request.(GetChartRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChart")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetChartResponseObject); ok {
+		if err := validResponse.VisitGetChartResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFundamentals operation middleware
+func (sh *strictHandler) GetFundamentals(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetFundamentalsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetFundamentals(ctx, request.(GetFundamentalsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFundamentals")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFundamentalsResponseObject); ok {
+		if err := validResponse.VisitGetFundamentalsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListNews operation middleware
 func (sh *strictHandler) ListNews(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListNewsParams) {
 	var request ListNewsRequestObject
@@ -4113,6 +4514,32 @@ func (sh *strictHandler) SetPrice(w http.ResponseWriter, r *http.Request, id ope
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPriceResponseObject); ok {
 		if err := validResponse.VisitSetPriceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPortfolioHistory operation middleware
+func (sh *strictHandler) GetPortfolioHistory(w http.ResponseWriter, r *http.Request, params GetPortfolioHistoryParams) {
+	var request GetPortfolioHistoryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPortfolioHistory(ctx, request.(GetPortfolioHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPortfolioHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPortfolioHistoryResponseObject); ok {
+		if err := validResponse.VisitGetPortfolioHistoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4346,103 +4773,117 @@ func (sh *strictHandler) CreateTransfer(w http.ResponseWriter, r *http.Request) 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"/w==",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

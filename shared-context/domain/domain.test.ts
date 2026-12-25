@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { convert, rateCaption, rateFor, type RateTable } from "./fx";
 import { format, scale, toMinor } from "./money";
+import { projectCone } from "./projection";
 import { couponSchedule } from "./sbn";
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -105,5 +106,23 @@ describe("couponSchedule", () => {
   it("is empty once matured and honours max", () => {
     expect(couponSchedule("2026-01-15", 12, 6, 1_000_000, "2026-01-15")).toEqual([]);
     expect(couponSchedule("2030-01-15", 12, 6, 1_000_000, "2026-01-01", 3)).toHaveLength(3);
+  });
+});
+
+describe("projectCone", () => {
+  it("compounds a lump sum at the drift, with a band from the volatility", () => {
+    const c = projectCone(1000, 0, 1, Math.log(1.1), 0.2);
+    expect(c).toHaveLength(13);
+    expect(c[0]).toEqual({ month: 0, low: 1000, mid: 1000, high: 1000, invested: 1000 });
+    expect(c[12]!.mid).toBeCloseTo(1100, 6);
+    expect(c[12]!.high).toBeCloseTo(1100 * Math.exp(1.2815515655446004 * 0.2), 6);
+    expect(c[12]!.low * c[12]!.high).toBeCloseTo(1100 * 1100, 3);
+  });
+
+  it("adds top-ups at month end, each growing only from when it lands", () => {
+    const c = projectCone(0, 100, 1, Math.log(2), 0);
+    expect(c[1]).toMatchObject({ mid: 100, invested: 100 }); // just landed
+    expect(c[2]!.mid).toBeCloseTo(100 * 2 ** (1 / 12) + 100, 9);
+    expect(c[12]!.invested).toBe(1200);
   });
 });

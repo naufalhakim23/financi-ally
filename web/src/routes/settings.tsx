@@ -1,10 +1,14 @@
-import { LogOut } from "lucide-react";
+import { LogOut, Plus, X } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { authedApi, type Category } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useMoneyMutation, useCategories } from "@/lib/money";
 import { useTheme, type ThemePref } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -47,10 +51,56 @@ function Segmented<T extends string>({
   );
 }
 
+function CategoryColumn({ kind, items }: { kind: Category["kind"]; items: Category[] }) {
+  const [name, setName] = useState("");
+  const create = useMoneyMutation(authedApi.createCategory, { onSuccess: () => setName("") });
+  const remove = useMoneyMutation(authedApi.deleteCategory);
+  return (
+    <div className="space-y-2">
+      <p className="text-caption text-faint">{kind === "expense" ? "Expense" : "Income"}</p>
+      <ul className="flex flex-wrap gap-1.5">
+        {items.map((c) => (
+          <li key={c.id} className="bg-surface-container text-label text-ink flex items-center gap-1 rounded-md py-0.5 pr-0.5 pl-2">
+            {c.name}
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Delete ${c.name}`}
+              onClick={() => remove.mutate(c.id)}
+              disabled={remove.isPending}
+            >
+              <X />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) create.mutate({ name, kind });
+        }}
+      >
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={kind === "expense" ? "Food, Transport…" : "Salary, Dividends…"}
+          aria-label={`New ${kind} category`}
+          className="h-8"
+        />
+        <Button type="submit" size="icon-sm" variant="outline" aria-label="Add category" disabled={!name.trim() || create.isPending}>
+          <Plus />
+        </Button>
+      </form>
+    </div>
+  );
+}
+
 export function SettingsRoute() {
   const { user, signOut } = useAuth();
   const { pref, setPref } = useTheme();
   const navigate = useNavigate();
+  const categories = useCategories().data ?? [];
 
   async function onSignOut() {
     await signOut();
@@ -77,6 +127,16 @@ export function SettingsRoute() {
               <LogOut className="size-4" />
               Sign out
             </Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-headline">Categories</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-6 sm:grid-cols-2">
+            <CategoryColumn kind="expense" items={categories.filter((c) => c.kind === "expense")} />
+            <CategoryColumn kind="income" items={categories.filter((c) => c.kind === "income")} />
           </CardContent>
         </Card>
 

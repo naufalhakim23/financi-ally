@@ -21,6 +21,15 @@ export type AuthResponse = S["AuthResponse"];
 export type ApiError = S["Error"];
 export type FxRate = S["FxRate"];
 export type FxRateList = S["FxRateList"];
+export type Account = S["Account"];
+export type AccountKind = S["AccountKind"];
+export type AccountCreate = S["AccountCreate"];
+export type AccountUpdate = S["AccountUpdate"];
+export type Category = S["Category"];
+export type CategoryCreate = S["CategoryCreate"];
+export type Transaction = S["Transaction"];
+export type TransactionCreate = S["TransactionCreate"];
+export type TransferCreate = S["TransferCreate"];
 
 // Same origin, always: the SPA is served next to the API behind a proxy that
 // maps /api → the Go server (vite.config.ts does the same in dev). That is what
@@ -177,5 +186,25 @@ export const authedApi = {
   logout: () => authed(() => client.POST("/auth/logout", { body: {} })),
 
   listFxRates: () => authed(() => client.GET("/fx/rates")),
+  refreshFxRates: () => authed(() => client.POST("/fx/rates/refresh")),
 
+  listAccounts: () => authed(() => client.GET("/accounts")),
+  createAccount: (body: AccountCreate) => authed(() => client.POST("/accounts", { body })),
+  updateAccount: (id: string, body: AccountUpdate) =>
+    authed(() => client.PATCH("/accounts/{id}", { params: { path: { id } }, body })),
+  deleteAccount: (id: string) =>
+    authed(() => client.DELETE("/accounts/{id}", { params: { path: { id } } })),
+
+  listCategories: () => authed(() => client.GET("/categories")),
+  createCategory: (body: CategoryCreate) => authed(() => client.POST("/categories", { body })),
+  deleteCategory: (id: string) =>
+    authed(() => client.DELETE("/categories/{id}", { params: { path: { id } } })),
+
+  listTransactions: (query: { account_id?: string; limit?: number }) =>
+    authed(() => client.GET("/transactions", { params: { query } })),
+  createTransaction: (body: TransactionCreate) =>
+    authed(() => client.POST("/transactions", { body })),
+  deleteTransaction: (id: string) =>
+    authed(() => client.DELETE("/transactions/{id}", { params: { path: { id } } })),
+  createTransfer: (body: TransferCreate) => authed(() => client.POST("/transfers", { body })),
 };

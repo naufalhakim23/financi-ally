@@ -1,16 +1,17 @@
 import { convert } from "@financially/domain/fx";
 import { couponSchedule } from "@financially/domain/sbn";
-import { ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ChevronUp, ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 
 import { PriceChart, RangePicker, type Range } from "@/components/charts";
-import { Amount } from "@/components/money";
+import { Amount, MASK, useHidden } from "@/components/money";
 import { TradeDialog } from "@/components/money-forms";
 import { Empty, Page } from "@/components/page";
 import { ErrorState, LoadingRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { authedApi, type Holding } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -32,6 +33,21 @@ import { LOT, usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 const num = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 8 });
+/** Prices to the precision people quote them: 2 decimals for 240.13, more only for sub-unit prices. */
+const px = (s: string) => {
+  const n = Number(s);
+  return n.toLocaleString(undefined, { maximumFractionDigits: Math.abs(n) >= 100 ? 2 : Math.abs(n) >= 1 ? 4 : 8 });
+};
+const SOURCE: Record<Holding["instrument"]["exchange"], string> = {
+  IDX: "Yahoo",
+  US: "Yahoo",
+  CRYPTO: "CoinGecko",
+  SBN: "your price",
+  MANUAL: "your price",
+};
+const signedPct = (r: number) => `${r >= 0 ? "+" : "−"}${Math.abs(r * 100).toFixed(1)}%`;
+/** Day change from the previous stored close. */
+const dayChange = (h: Holding) => (h.price && h.prev_price && Number(h.prev_price) > 0 ? Number(h.price) / Number(h.prev_price) - 1 : null);
 /** IDX quantities in lots when the user picked that in Settings; prices stay per share. */
 const qtyText = (h: Holding, qty: string, unit: "shares" | "lots") =>
   unit === "lots" && h.instrument.exchange === "IDX" ? `${num(String(Number(qty) / LOT))} lot` : num(qty);
@@ -87,6 +103,7 @@ function since(iso: string): string {
 function News({ h }: { h: Holding }) {
   const stock = h.instrument.exchange === "IDX" || h.instrument.exchange === "US";
   const news = useNews(h.instrument.id, stock);
+  const [all, setAll] = useState(false);
   if (!stock) return null;
   return (
     <div className="border-outline border-t">
@@ -106,7 +123,7 @@ function News({ h }: { h: Holding }) {
             <p className="text-caption text-dim px-3 pb-3">No headlines naming {h.instrument.symbol} in the last 30 days.</p>
           ) : (
             <ul className="pb-2">
-              {news.data.items.map((n) => (
+              {(all ? news.data.items : news.data.items.slice(0, 5)).map((n) => (
                 // Native disclosure: click a headline to preview it, then open the original.
                 <li key={n.url}>
                   <details className="group/news">
@@ -130,6 +147,13 @@ function News({ h }: { h: Holding }) {
                   </details>
                 </li>
               ))}
+              {!all && news.data.items.length > 5 ? (
+                <li className="px-3 pt-1">
+                  <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+                    {news.data.items.length - 5} more headlines
+                  </Button>
+                </li>
+              ) : null}
             </ul>
           )}
         </>
@@ -150,7 +174,7 @@ function PriceSection({ h }: { h: Holding }) {
         <h3 className="text-label text-ink font-semibold">
           {h.instrument.symbol} <span className="text-caption text-faint font-normal">{chart.data && !chart.data.ohlc ? "close" : "daily"}</span>
         </h3>
-        <RangePicker value={range} onChange={setRange} sinceBuy />
+        <RangePicker value={range} onChange={setRange} full="Since buy" />
       </header>
       {chart.isPending || trades.isPending ? (
         <LoadingRows rows={4} className="p-3" />
@@ -230,7 +254,11 @@ function Detail({ h }: { h: Holding }) {
           {h.instrument.symbol} <span className="text-label text-dim font-normal">{h.instrument.name}</span>
         </h2>
         <p className="text-caption text-faint">
-          {h.price ? `Last ${num(h.price)} ${h.instrument.currency} on ${h.price_date}` : "No price yet: valued at cost"}
+          {h.price
+            ? `${px(h.price)} ${h.instrument.currency} · as of ${h.price_date} · ${SOURCE[h.instrument.exchange]}`
+            : h.instrument.exchange === "SBN"
+              ? "Valued at face value"
+              : "No price yet: valued at cost"}
         </p>
       </header>
 
@@ -273,7 +301,7 @@ function Detail({ h }: { h: Holding }) {
                 {t.side === "buy" ? "Buy" : "Sell"}
               </span>
               <span className="text-body text-ink flex-1 truncate font-mono">
-                {qtyText(h, t.qty, unit)} × {num(t.price)}
+                {qtyText(h, t.qty, unit)} × {px(t.price)}
               </span>
               <span className="text-caption text-dim hidden truncate sm:block">
                 {accounts.find((a) => a.id === t.account_id)?.name}
@@ -297,19 +325,65 @@ function Detail({ h }: { h: Holding }) {
   );
 }
 
+type SortKey = "symbol" | "value" | "pnl" | "day";
+const COLS: { key?: SortKey; label: string; right?: boolean; wide?: boolean }[] = [
+  { key: "symbol", label: "Instrument" },
+  { label: "Qty", right: true },
+  { label: "Avg cost", right: true, wide: true },
+  { label: "Price", right: true },
+  { key: "day", label: "Day", right: true, wide: true },
+  { key: "value", label: "Value", right: true },
+  { key: "pnl", label: "P&L", right: true },
+];
+
+const LG = "(min-width: 1024px)";
+/** True at the `lg` breakpoint and up, where the detail sits beside the table. */
+function useWide() {
+  return useSyncExternalStore(
+    (l) => {
+      const m = window.matchMedia(LG);
+      m.addEventListener("change", l);
+      return () => m.removeEventListener("change", l);
+    },
+    () => window.matchMedia(LG).matches,
+  );
+}
+
+const gain = (x: number | null) => (x === null ? "text-faint" : x >= 0 ? "text-success-strong" : "text-error-strong");
+
 export function HoldingsRoute() {
   const { user } = useAuth();
   const base = user?.base_currency ?? "IDR";
   const holdings = useHoldings();
   const rates = useRates().data ?? { rates: [], asOf: null };
   const unit = usePrefs().idxUnit;
+  const hidden = useHidden();
+  const wide = useWide();
   const [params, setParams] = useSearchParams();
   const [newTrade, setNewTrade] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "value", desc: true });
   useNewShortcut(() => setNewTrade(true));
   const refresh = useMoneyMutation(authedApi.refreshPrices);
 
-  const list = holdings.data ?? [];
-  const selected = list.find((h) => h.instrument.id === params.get("id")) ?? list[0];
+  // Every figure in base currency, so rows sort and total across markets.
+  const rows = (holdings.data ?? []).map((h) => {
+    const value = convert(holdingValue(h), h.instrument.currency, base, rates);
+    const cost = convert(h.cost_minor, h.instrument.currency, base, rates);
+    return { h, value, pnl: value === null || cost === null ? null : value - cost, ratio: pnl(h), day: dayChange(h) };
+  });
+  const by = (r: (typeof rows)[number]) =>
+    sort.key === "symbol" ? r.h.instrument.symbol : sort.key === "value" ? (r.value ?? -Infinity) : sort.key === "pnl" ? (r.ratio ?? -Infinity) : (r.day ?? -Infinity);
+  rows.sort((a, b) => {
+    const x = by(a);
+    const y = by(b);
+    return (x < y ? -1 : x > y ? 1 : 0) * (sort.desc ? -1 : 1);
+  });
+  const total = rows.reduce((t, r) => t + (r.value ?? 0), 0);
+  const totalPnl = rows.reduce((t, r) => t + (r.pnl ?? 0), 0);
+  const totalCost = total - totalPnl;
+  const picked = params.get("id");
+  const selected = rows.find((r) => r.h.instrument.id === picked)?.h ?? (wide ? rows[0]?.h : undefined);
+  const pick = (id: string | null) => setParams(id ? { id } : {}, { replace: true });
 
   const actions = (
     <div className="flex gap-2">
@@ -330,31 +404,43 @@ export function HoldingsRoute() {
         <LoadingRows />
       ) : holdings.isError ? (
         <ErrorState message={errorMessage(holdings.error)} onRetry={() => void holdings.refetch()} />
-      ) : list.length === 0 ? (
+      ) : rows.length === 0 ? (
         <Empty>No holdings yet. Press N to record your first buy: an IDX or US stock, crypto, an SBN bond, or anything you price yourself.</Empty>
       ) : (
         <div className="border-outline bg-surface grid min-h-[60vh] overflow-hidden rounded-lg border lg:grid-cols-[1fr_22rem]">
-          <div className="overflow-x-auto lg:border-outline lg:border-r">
+          <div className="lg:border-outline overflow-x-auto lg:border-r">
             <table className="w-full text-left">
               <thead className="text-caption text-faint border-outline border-b">
                 <tr>
-                  <th className="px-3 py-2 font-normal">Instrument</th>
-                  <th className="px-3 py-2 text-right font-normal">Qty</th>
-                  <th className="px-3 py-2 text-right font-normal">Avg cost</th>
-                  <th className="px-3 py-2 text-right font-normal">Price</th>
-                  <th className="px-3 py-2 text-right font-normal">Value ({base})</th>
-                  <th className="px-3 py-2 text-right font-normal">P&amp;L</th>
+                  {COLS.map((c) => (
+                    <th
+                      key={c.label}
+                      aria-sort={c.key && sort.key === c.key ? (sort.desc ? "descending" : "ascending") : undefined}
+                      className={cn("px-3 py-2 font-normal", c.right && "text-right", c.wide && "hidden sm:table-cell")}
+                    >
+                      {c.key ? (
+                        <button
+                          type="button"
+                          className="hover:text-ink focus-visible:ring-focus-ring inline-flex items-center gap-1 focus-visible:ring-2 focus-visible:outline-none"
+                          onClick={() => setSort((o) => ({ key: c.key!, desc: o.key === c.key ? !o.desc : c.key !== "symbol" }))}
+                        >
+                          {c.label === "Value" ? `Value (${base})` : c.label}
+                          {sort.key === c.key ? (sort.desc ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />) : null}
+                        </button>
+                      ) : (
+                        c.label
+                      )}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-outline divide-y">
-                {list.map((h) => {
-                  const v = convert(holdingValue(h), h.instrument.currency, base, rates);
-                  const r = pnl(h);
+                {rows.map(({ h, value, pnl: p, ratio, day }) => {
                   const on = h.instrument.id === selected?.instrument.id;
                   return (
                     <tr
                       key={h.instrument.id}
-                      onClick={() => setParams({ id: h.instrument.id }, { replace: true })}
+                      onClick={() => pick(h.instrument.id)}
                       className={cn("cursor-pointer", on ? "bg-surface-container-high" : "hover:bg-surface-container")}
                     >
                       <td className="px-3 py-2">
@@ -368,37 +454,66 @@ export function HoldingsRoute() {
                           <span className="text-caption text-faint block max-w-48 truncate">{h.instrument.name}</span>
                         </button>
                       </td>
-                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{qtyText(h, h.qty, unit)}</td>
-                      <td className="text-body text-dim px-3 py-2 text-right font-mono">{num(h.avg_cost)}</td>
-                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{h.price ? num(h.price) : "—"}</td>
+                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{hidden ? MASK : qtyText(h, h.qty, unit)}</td>
+                      <td className="text-body text-dim hidden px-3 py-2 text-right font-mono sm:table-cell">{px(h.avg_cost)}</td>
+                      <td className="text-body text-ink px-3 py-2 text-right font-mono">{h.price ? px(h.price) : "—"}</td>
+                      <td className={cn("text-body hidden px-3 py-2 text-right font-mono sm:table-cell", gain(day))}>
+                        {day === null ? "—" : signedPct(day)}
+                      </td>
                       <td className="px-3 py-2 text-right">
-                        {v === null ? (
+                        {value === null ? (
                           <span className="text-caption text-warning-strong">no {h.instrument.currency} rate</span>
                         ) : (
-                          <Amount currency={base} minor={v} size="sm" />
+                          <Amount currency={base} minor={value} size="sm" />
                         )}
                       </td>
-                      <td
-                        className={cn(
-                          "text-body px-3 py-2 text-right font-mono",
-                          r === null ? "text-faint" : r >= 0 ? "text-success-strong" : "text-error-strong",
+                      <td className={cn("px-3 py-2 text-right font-mono", gain(ratio))}>
+                        <span className="text-body block">{ratio === null ? "—" : signedPct(ratio)}</span>
+                        {p === null || ratio === null ? null : (
+                          <Amount currency={base} minor={p} size="sm" showSign className="text-current" />
                         )}
-                      >
-                        {r === null ? "—" : `${r >= 0 ? "+" : ""}${(r * 100).toFixed(1)}%`}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
+              <tfoot className="border-outline border-t">
+                <tr>
+                  <td className="text-label text-ink px-3 py-2 font-semibold">Total</td>
+                  <td className="hidden sm:table-cell" colSpan={4} />
+                  <td className="sm:hidden" colSpan={2} />
+                  <td className="px-3 py-2 text-right">
+                    <Amount currency={base} minor={total} size="sm" />
+                  </td>
+                  <td className={cn("px-3 py-2 text-right font-mono", gain(totalCost > 0 ? totalPnl : null))}>
+                    <span className="text-body block">{totalCost > 0 ? signedPct(totalPnl / totalCost) : "—"}</span>
+                    <Amount currency={base} minor={totalPnl} size="sm" showSign className="text-current" />
+                  </td>
+                </tr>
+              </tfoot>
             </table>
             {refresh.data?.failed.length ? (
               <p role="status" className="text-caption text-warning-strong px-3 py-2">
                 No price from the source for {refresh.data.failed.join(", ")}. Last stored prices are kept.
               </p>
             ) : null}
-            {selected ? <PriceSection key={selected.instrument.id} h={selected} /> : null}
+            {wide && selected ? <PriceSection key={selected.instrument.id} h={selected} /> : null}
           </div>
-          {selected ? <Detail h={selected} /> : null}
+          {wide ? (
+            selected ? <Detail h={selected} /> : null
+          ) : (
+            <Sheet open={!!selected} onOpenChange={(o) => (o ? null : pick(null))}>
+              <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto p-0">
+                <SheetTitle className="sr-only">{selected?.instrument.symbol}</SheetTitle>
+                {selected ? (
+                  <>
+                    <Detail h={selected} />
+                    <PriceSection key={selected.instrument.id} h={selected} />
+                  </>
+                ) : null}
+              </SheetContent>
+            </Sheet>
+          )}
         </div>
       )}
     </Page>

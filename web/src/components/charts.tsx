@@ -17,6 +17,7 @@ import {
 } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 
+import { MASK, useHidden } from "@/components/money";
 import type { Chart, Trade } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,7 @@ const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const priceFormatter = (p: number) => (Math.abs(p) >= 100_000 ? compact.format(p) : plain.format(p));
 
 /** Mounts a chart in a div, runs build on it, and tears it down on change. */
-function useChart(build: (chart: IChartApi, c: Palette) => void, deps: unknown[]) {
+function useChart(build: (chart: IChartApi, c: Palette) => void, deps: unknown[], mask = false) {
   const ref = useRef<HTMLDivElement>(null);
   const { pref } = useTheme();
   useEffect(() => {
@@ -56,13 +57,13 @@ function useChart(build: (chart: IChartApi, c: Palette) => void, deps: unknown[]
       grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
       rightPriceScale: { borderColor: c.edge },
       timeScale: { borderColor: c.edge },
-      localization: { priceFormatter },
+      localization: { priceFormatter: mask ? () => MASK : priceFormatter },
       crosshair: { horzLine: { labelBackgroundColor: c.muted }, vertLine: { labelBackgroundColor: c.muted } },
     });
     build(chart, c);
     return () => chart.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are the caller's
-  }, [pref, ...deps]);
+  }, [pref, mask, ...deps]);
   return ref;
 }
 
@@ -72,7 +73,7 @@ const RANGES = [
   { label: "1Y", months: 12 },
   { label: "5Y", months: 60 },
 ] as const;
-export type Range = (typeof RANGES)[number]["label"] | "Since buy";
+export type Range = (typeof RANGES)[number]["label"] | "Since buy" | "All";
 
 const monthsBefore = (iso: string, m: number) => {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -134,7 +135,8 @@ export function PriceChart({
 
       const last = bars[bars.length - 1]!.date;
       const sinceBuy = trades.length ? trades.reduce((m, t) => (t.date < m ? t.date : m), trades[0]!.date) : first;
-      const from = range === "Since buy" ? monthsBefore(sinceBuy, 0) : monthsBefore(last, RANGES.find((r) => r.label === range)!.months);
+      const months = RANGES.find((r) => r.label === range)?.months;
+      const from = months ? monthsBefore(last, months) : sinceBuy;
       chart.timeScale().setVisibleRange({ from: (from < first ? first : from) as Time, to: last as Time });
     },
     [data, trades, avgCost, range],
@@ -142,8 +144,9 @@ export function PriceChart({
   return <div ref={ref} className={cn("h-72 w-full", className)} />;
 }
 
-export function RangePicker({ value, onChange, sinceBuy }: { value: Range; onChange: (r: Range) => void; sinceBuy: boolean }) {
-  const all: Range[] = [...RANGES.map((r) => r.label), ...(sinceBuy ? (["Since buy"] as const) : [])];
+/** 1M … 5Y plus one full-range option: "Since buy" on a holding, "All" on the portfolio. */
+export function RangePicker({ value, onChange, full }: { value: Range; onChange: (r: Range) => void; full: "Since buy" | "All" }) {
+  const all: Range[] = [...RANGES.map((r) => r.label), full];
   return (
     <div role="group" aria-label="Chart range" className="flex gap-1">
       {all.map((r) => (
@@ -166,8 +169,17 @@ export function RangePicker({ value, onChange, sinceBuy }: { value: Range; onCha
 
 export type LinePoint = { date: string; value: number };
 
-/** Lines over time. The first line is filled; the rest are dashed references. */
-export function LinesChart({ lines, className }: { lines: { label: string; points: LinePoint[]; tone?: "accent" | "muted" }[]; className?: string }) {
+/** Lines over time, masked while balances are hidden. The first line is filled; the rest are dashed references. */
+export function LinesChart({
+  lines,
+  range,
+  className,
+}: {
+  lines: { label: string; points: LinePoint[]; tone?: "accent" | "muted" }[];
+  range?: Range;
+  className?: string;
+}) {
+  const hidden = useHidden();
   const ref = useChart(
     (chart, c) => {
       lines.forEach((l, i) => {
@@ -178,9 +190,17 @@ export function LinesChart({ lines, className }: { lines: { label: string; point
             : chart.addSeries(LineSeries, { color, lineWidth: 1, lineStyle: LineStyle.Dashed, title: l.label, lastValueVisible: false, priceLineVisible: false });
         s.setData(l.points.map((p) => ({ time: p.date as Time, value: p.value })));
       });
-      chart.timeScale().fitContent();
+      const pts = lines[0]?.points ?? [];
+      const months = RANGES.find((r) => r.label === range)?.months;
+      if (months && pts.length) {
+        const first = pts[0]!.date;
+        const last = pts[pts.length - 1]!.date;
+        const from = monthsBefore(last, months);
+        chart.timeScale().setVisibleRange({ from: (from < first ? first : from) as Time, to: last as Time });
+      } else chart.timeScale().fitContent();
     },
-    [lines],
+    [lines, range],
+    hidden,
   );
   return <div ref={ref} className={cn("h-64 w-full", className)} />;
 }

@@ -171,8 +171,20 @@ export function SettingsRoute() {
           <CardHeader>
             <CardTitle className="text-headline">Appearance</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
             <Segmented value={pref} options={THEMES} onChange={setPref} label="Appearance" />
+            <div className="space-y-1.5">
+              <p className="text-caption text-faint">Balances (press H anywhere to flip)</p>
+              <Segmented
+                value={prefs.hideBalances ? "hidden" : "shown"}
+                options={[
+                  { value: "hidden", label: "Hidden" },
+                  { value: "shown", label: "Shown" },
+                ]}
+                onChange={(v) => setDisplayPref("hideBalances", v === "hidden")}
+                label="Balances"
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

@@ -29,9 +29,16 @@ export const EXCHANGE_LABEL: Record<Exchange, string> = {
 /** MANUAL and SBN instruments are the user's own; only they can price them. */
 export const ownPriced = (e: Exchange) => e === "MANUAL" || e === "SBN";
 
-/** Overview's allocation buckets: account kinds plus everything held. */
-export type Bucket = AccountKind | "holdings";
-export const BUCKET_LABEL: Record<Bucket, string> = { ...KIND_LABEL, holdings: "Investments" };
+/** Overview's allocation buckets: account kinds plus each kind of holding. */
+export type Bucket = AccountKind | Exchange;
+export const BUCKET_LABEL: Record<Bucket, string> = {
+  ...KIND_LABEL,
+  IDX: "IDX stocks",
+  US: "US stocks",
+  CRYPTO: "Crypto",
+  SBN: "SBN bonds",
+  MANUAL: "Other investments",
+};
 export const isLiability = (k: AccountKind) => k === "credit_card" || k === "loan";
 
 /** Local calendar date as YYYY-MM-DD; toISOString would give UTC's date. */
@@ -118,6 +125,8 @@ export type NetWorth = {
   liabilities: number; // <= 0
   total: number;
   byKind: Partial<Record<Bucket, number>>;
+  /** The same totals by the currency they are held in, converted to base. */
+  byCurrency: Record<string, number>;
   /** Accounts and holdings whose currency has no rate yet; left out of the totals. */
   unconverted: { name: string; currency: string }[];
 };
@@ -131,7 +140,7 @@ export type NetWorth = {
  * export), since float display rounding is fine here but not there.
  */
 export function netWorth(accounts: Account[], holdings: Holding[], base: string, rates: RateTable): NetWorth {
-  const out: NetWorth = { assets: 0, liabilities: 0, total: 0, byKind: {}, unconverted: [] };
+  const out: NetWorth = { assets: 0, liabilities: 0, total: 0, byKind: {}, byCurrency: {}, unconverted: [] };
   const add = (bucket: Bucket, name: string, currency: string, minor: number) => {
     const v = convert(minor, currency, base, rates);
     if (v === null) {
@@ -141,24 +150,28 @@ export function netWorth(accounts: Account[], holdings: Holding[], base: string,
     if (v < 0) out.liabilities += v;
     else out.assets += v;
     out.byKind[bucket] = (out.byKind[bucket] ?? 0) + v;
+    out.byCurrency[currency] = (out.byCurrency[currency] ?? 0) + v;
     out.total += v;
   };
   for (const a of accounts) add(a.kind, a.name, a.currency, a.balance_minor);
-  for (const h of holdings) add("holdings", h.instrument.symbol, h.instrument.currency, holdingValue(h));
+  for (const h of holdings) add(h.instrument.exchange, h.instrument.symbol, h.instrument.currency, holdingValue(h));
   return out;
 }
 
-/** `N` opens quick-add, unless the user is typing somewhere. */
-export function useNewShortcut(open: () => void) {
+/** A one-key shortcut (N, H …), unless the user is typing somewhere or a dialog is open. */
+export function useShortcut(key: string, fn: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (e.key !== "n" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() !== key || e.metaKey || e.ctrlKey || e.altKey) return;
       if (el.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
       e.preventDefault();
-      open();
+      fn();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [key, fn]);
 }
+
+/** `N` opens quick-add. */
+export const useNewShortcut = (open: () => void) => useShortcut("n", open);

@@ -1729,6 +1729,10 @@ components:
           description: in the instrument currency
         note:
           type: string
+        cash_transaction_id:
+          type: string
+          format: uuid
+          description: the cash leg recorded with move_cash, if it still exists
     TradeList:
       type: object
       required: [trades]
@@ -1763,6 +1767,13 @@ components:
           minimum: 0
         note:
           type: string
+        move_cash:
+          type: boolean
+          description: >-
+            Also record the cash leg in the trade's account: a buy takes
+            qty × price + fee out, a sell puts qty × price − fee in. Needs the
+            account and instrument in the same currency. Deleting the trade
+            deletes that transaction too.
     Holding:
       type: object
       required: [instrument, qty, avg_cost, cost_minor]
@@ -1783,6 +1794,9 @@ components:
         price_date:
           type: string
           format: date
+        prev_price:
+          $ref: '#/components/schemas/Decimal'
+          description: the close before price_date, for the day change
         value_minor:
           type: integer
           format: int64

@@ -976,6 +976,11 @@ export interface components {
              */
             fee_minor: number;
             note: string;
+            /**
+             * Format: uuid
+             * @description the cash leg recorded with move_cash, if it still exists
+             */
+            cash_transaction_id?: string;
         };
         TradeList: {
             trades: components["schemas"]["Trade"][];
@@ -994,6 +999,8 @@ export interface components {
             /** Format: int64 */
             fee_minor?: number;
             note?: string;
+            /** @description Also record the cash leg in the trade's account: a buy takes qty × price + fee out, a sell puts qty × price − fee in. Needs the account and instrument in the same currency. Deleting the trade deletes that transaction too. */
+            move_cash?: boolean;
         };
         Holding: {
             instrument: components["schemas"]["Instrument"];
@@ -1008,6 +1015,8 @@ export interface components {
             price?: components["schemas"]["Decimal"];
             /** Format: date */
             price_date?: string;
+            /** @description the close before price_date, for the day change */
+            prev_price?: components["schemas"]["Decimal"];
             /**
              * Format: int64
              * @description qty × price, instrument currency; absent with no price

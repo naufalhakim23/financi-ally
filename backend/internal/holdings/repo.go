@@ -259,6 +259,11 @@ func (r *Repo) RefreshPrices(ctx context.Context) (int, []string, error) {
 			continue
 		}
 		q, err := r.src.YahooQuote(ctx, i.srcSym)
+		for _, e := range q.Earlier {
+			if err == nil {
+				err = upsertPrice(ctx, r.db, i.id, e.Day, e.Close, i.ex)
+			}
+		}
 		if err == nil {
 			err = upsertPrice(ctx, r.db, i.id, q.Day, q.Close, i.ex)
 		}
@@ -289,7 +294,7 @@ func (r *Repo) RefreshPrices(ctx context.Context) (int, []string, error) {
 
 func (r *Repo) ListTrades(ctx context.Context, userID string, instrumentID *uuid.UUID) ([]api.Trade, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, account_id, instrument_id, date, side, qty::text, price::text, fee_minor, note
+		SELECT id, account_id, instrument_id, date, side, qty::text, price::text, fee_minor, note, cash_tx_id
 		FROM trades WHERE user_id = $1 AND ($2::uuid IS NULL OR instrument_id = $2)
 		ORDER BY date DESC, created_at DESC`, userID, instrumentID)
 	if err != nil {
@@ -298,7 +303,7 @@ func (r *Repo) ListTrades(ctx context.Context, userID string, instrumentID *uuid
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Trade, error) {
 		var t api.Trade
 		var d time.Time
-		err := row.Scan(&t.Id, &t.AccountId, &t.InstrumentId, &d, &t.Side, &t.Qty, &t.Price, &t.FeeMinor, &t.Note)
+		err := row.Scan(&t.Id, &t.AccountId, &t.InstrumentId, &d, &t.Side, &t.Qty, &t.Price, &t.FeeMinor, &t.Note, &t.CashTransactionId)
 		t.Date = openapi_types.Date{Time: d}
 		return t, err
 	})
@@ -321,13 +326,50 @@ func (r *Repo) CreateTrade(ctx context.Context, userID string, in api.TradeCreat
 		if !ok {
 			return ErrNotFound
 		}
-		return pgErr(tx.QueryRow(ctx, `
+		if err := pgErr(tx.QueryRow(ctx, `
 			INSERT INTO trades (user_id, account_id, instrument_id, date, side, qty, price, fee_minor, note)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, qty::text, price::text`,
 			userID, in.AccountId, in.InstrumentId, in.Date.Time, in.Side, in.Qty, in.Price, t.FeeMinor, t.Note).
-			Scan(&t.Id, &t.Qty, &t.Price))
+			Scan(&t.Id, &t.Qty, &t.Price)); err != nil || in.MoveCash == nil || !*in.MoveCash {
+			return err
+		}
+		id, err := cashLeg(ctx, tx, userID, t.Id, in, t.FeeMinor)
+		t.CashTransactionId = id
+		return err
 	})
 	return t, err
+}
+
+// cashLeg records what a trade did to the account's cash, in the same
+// transaction as the trade. ponytail: same currency only; a USD stock bought
+// from an IDR account needs the user's own transfer until trade-day FX is wanted.
+func cashLeg(ctx context.Context, tx pgx.Tx, userID string, tradeID uuid.UUID, in api.TradeCreate, fee int64) (*uuid.UUID, error) {
+	var cur, symbol string
+	var same bool
+	if err := tx.QueryRow(ctx, `
+		SELECT i.currency, i.symbol, a.currency = i.currency
+		FROM instruments i, accounts a WHERE i.id = $1 AND a.id = $2 AND a.user_id = $3`,
+		in.InstrumentId, in.AccountId, userID).Scan(&cur, &symbol, &same); err != nil {
+		return nil, pgErr(err)
+	}
+	if !same {
+		return nil, ErrInvalid
+	}
+	gross := toMinor(cur, new(big.Rat).Mul(rat(in.Qty), rat(in.Price)))
+	amount, verb := gross-fee, "Sell"
+	if in.Side == api.Buy {
+		amount, verb = -(gross + fee), "Buy"
+	}
+	if amount == 0 {
+		return nil, nil
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `INSERT INTO transactions (user_id, account_id, date, amount_minor, note) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+		userID, in.AccountId, in.Date.Time, amount, fmt.Sprintf("%s %s %s @ %s", verb, in.Qty, symbol, in.Price)).Scan(&id); err != nil {
+		return nil, err
+	}
+	_, err := tx.Exec(ctx, `UPDATE trades SET cash_tx_id = $1 WHERE id = $2`, id, tradeID)
+	return &id, err
 }
 
 func (r *Repo) DeleteTrade(ctx context.Context, userID string, id uuid.UUID) error {
@@ -339,10 +381,14 @@ func (r *Repo) DeleteTrade(ctx context.Context, userID string, id uuid.UUID) err
 		return err
 	}
 	return r.guarded(ctx, userID, instrumentID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM trades WHERE id = $1 AND user_id = $2`, id, userID)
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
+		var cashTx *uuid.UUID
+		if err := tx.QueryRow(ctx, `DELETE FROM trades WHERE id = $1 AND user_id = $2 RETURNING cash_tx_id`, id, userID).Scan(&cashTx); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
+		_, err := tx.Exec(ctx, `DELETE FROM transactions WHERE id = $1 AND user_id = $2`, cashTx, userID)
 		return err
 	})
 }
@@ -379,10 +425,11 @@ func (r *Repo) ListHoldings(ctx context.Context, userID string) ([]api.Holding, 
 	rows, err := r.db.Query(ctx, `
 		SELECT `+instrumentCols+`,
 		       p.qty::text, p.bought_qty::text, p.bought_cost::text, p.buy_fee_minor,
-		       px.close::text, px.date
+		       px.close::text, px.date, pv.close::text
 		FROM positions p
 		JOIN instruments i ON i.id = p.instrument_id
 		LEFT JOIN LATERAL (SELECT close, date FROM prices WHERE instrument_id = i.id ORDER BY date DESC LIMIT 1) px ON true
+		LEFT JOIN LATERAL (SELECT close FROM prices WHERE instrument_id = i.id AND date < px.date ORDER BY date DESC LIMIT 1) pv ON true
 		WHERE p.user_id = $1 AND p.qty > 0
 		ORDER BY i.exchange, i.symbol`, userID)
 	if err != nil {
@@ -396,7 +443,7 @@ func (r *Repo) ListHoldings(ctx context.Context, userID string) ([]api.Holding, 
 		var day *time.Time
 		in := &h.Instrument
 		dest, done := instrumentDest(in)
-		if err := row.Scan(append(dest, &h.Qty, &boughtQty, &boughtCost, &feeMinor, &closePx, &day)...); err != nil {
+		if err := row.Scan(append(dest, &h.Qty, &boughtQty, &boughtCost, &feeMinor, &closePx, &day, &h.PrevPrice)...); err != nil {
 			return h, err
 		}
 		done()

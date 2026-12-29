@@ -431,12 +431,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read a receipt or transfer screenshot into draft rows; nothing is saved
-         * @description A vision model (Claude Haiku 4.5) reads the picture into draft rows
+         * Read a receipt, transfer screenshot or email into draft rows; nothing is saved
+         * @description Claude Haiku 4.5 reads the picture, or the email (pasted text or a
+         *     whole .eml, whose text part is pulled out first), into draft rows
          *     shaped like an import preview, which the user reviews and saves with
          *     POST /accounts/{id}/import. With no ANTHROPIC_API_KEY a stand-in
          *     returns one fixed draft. Each call counts against a per-user daily
-         *     limit, claimed before the model is called. The picture is not kept.
+         *     limit, claimed before the model is called. Nothing sent is kept.
          */
         post: operations["scanPicture"];
         delete?: never;
@@ -963,12 +964,15 @@ export interface components {
             /** @description why this row can't be imported; it has no date or amount then */
             error?: string;
         };
+        /** @description send image or text */
         ScanRequest: {
             /**
              * Format: byte
              * @description base64 JPEG, PNG or WebP, at most 2 MB decoded
              */
-            image: string;
+            image?: string;
+            /** @description pasted email text, or a whole .eml file */
+            text?: string;
         };
         ScanResult: {
             rows: components["schemas"]["ImportRow"][];
@@ -2274,7 +2278,7 @@ export interface operations {
                     "application/json": components["schemas"]["ScanResult"];
                 };
             };
-            /** @description not a JPEG, PNG or WebP, or over 2 MB */
+            /** @description not a JPEG, PNG or WebP, over 2 MB, or no text */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2301,7 +2305,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description no transaction could be read from the picture */
+            /** @description no transaction could be read */
             422: {
                 headers: {
                     [name: string]: unknown;

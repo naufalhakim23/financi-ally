@@ -44,6 +44,7 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
   const [skip, setSkip] = useState<Set<number>>(new Set());
   const [cats, setCats] = useState<Record<number, string>>({});
   const [bulk, setBulk] = useState("");
+  const [email, setEmail] = useState("");
 
   const review = (p: Review) => {
     setPreview(p);
@@ -54,7 +55,9 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
   };
   const parse = useMutation({ mutationFn: authedApi.previewImport, onSuccess: review, onError: (e) => toast.error(errorMessage(e)) });
   const scan = useMutation({
-    mutationFn: async (file: File) => authedApi.scanPicture({ id: account.id, image: await pictureBase64(file) }),
+    // A File is a picture; a string is email text or a whole .eml.
+    mutationFn: async (input: File | string) =>
+      authedApi.scan(typeof input === "string" ? { id: account.id, text: input } : { id: account.id, image: await pictureBase64(input) }),
     onSuccess: review,
     onError: (e) => toast.error(e instanceof DOMException ? "Can't open that picture. Try a JPEG or PNG." : errorMessage(e)),
   });
@@ -72,6 +75,7 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
       setPreview(null);
       setCats({});
       setBulk("");
+      setEmail("");
     }
     onOpenChange(o);
   };
@@ -153,8 +157,38 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
               }}
             />
             <p className="text-caption text-dim">
-              {scan.isPending ? "Reading the picture…" : "It's read into rows to check here; the picture isn't kept."}
+              {scan.isPending ? "Reading…" : "It's read into rows to check here; the picture isn't kept."}
             </p>
+            <label className="text-label text-ink block pt-2" htmlFor="scan-email">
+              Or an email: paste it, or upload the .eml
+            </label>
+            <textarea
+              id="scan-email"
+              rows={4}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Paste a bank, e-wallet or shop email"
+              className="border-border bg-surface w-full rounded-md border p-2 text-sm"
+            />
+            <div className="flex items-center gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={!email.trim() || scan.isPending} onClick={() => scan.mutate(email)}>
+                Read email
+              </Button>
+              <input
+                id="scan-eml"
+                type="file"
+                accept=".eml,message/rfc822"
+                aria-label="Upload a .eml file"
+                className="text-sm"
+                disabled={scan.isPending}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > MAX_BYTES) return toast.error("That email is over 1 MB.");
+                  scan.mutate(await file.text());
+                }}
+              />
+            </div>
           </div>
         ) : (
           <div className="space-y-3">

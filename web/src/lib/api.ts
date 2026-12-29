@@ -30,6 +30,9 @@ export type CategoryCreate = S["CategoryCreate"];
 export type Transaction = S["Transaction"];
 export type TransactionCreate = S["TransactionCreate"];
 export type TransferCreate = S["TransferCreate"];
+export type ImportMapping = S["ImportMapping"];
+export type ImportPreview = S["ImportPreview"];
+export type ImportCommitRow = S["ImportCommitRow"];
 export type Exchange = S["Exchange"];
 export type Instrument = S["Instrument"];
 export type InstrumentCreate = S["InstrumentCreate"];
@@ -219,6 +222,10 @@ export const authedApi = {
   deleteTransaction: (id: string) =>
     authed(() => client.DELETE("/transactions/{id}", { params: { path: { id } } })),
   createTransfer: (body: TransferCreate) => authed(() => client.POST("/transfers", { body })),
+  previewImport: ({ id, ...body }: { id: string; csv: string; mapping?: ImportMapping }) =>
+    authed(() => client.POST("/accounts/{id}/import/preview", { params: { path: { id } }, body })),
+  commitImport: ({ id, rows }: { id: string; rows: ImportCommitRow[] }) =>
+    authed(() => client.POST("/accounts/{id}/import", { params: { path: { id } }, body: { rows } })),
 
   listInstruments: () => authed(() => client.GET("/instruments")),
   createInstrument: (body: InstrumentCreate) => authed(() => client.POST("/instruments", { body })),

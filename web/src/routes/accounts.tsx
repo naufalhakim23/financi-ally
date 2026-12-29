@@ -1,8 +1,9 @@
-import { Archive, ArchiveRestore, Plus, Scale, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, FileUp, Plus, Scale, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { Amount } from "@/components/money";
+import { ImportDialog } from "@/components/import-dialog";
 import { AccountDialog, BalanceDialog, TransactionDialog } from "@/components/money-forms";
 import { Empty, Page } from "@/components/page";
 import { ErrorState, LoadingRows } from "@/components/states";
@@ -18,6 +19,7 @@ export function AccountsRoute() {
   const [newAccount, setNewAccount] = useState(false);
   const [newTx, setNewTx] = useState(false);
   const [reconcile, setReconcile] = useState(false);
+  const [importing, setImporting] = useState(false);
   useNewShortcut(() => setNewTx(true));
 
   const update = useMoneyMutation(({ id, archived }: { id: string; archived: boolean }) =>
@@ -44,6 +46,7 @@ export function AccountsRoute() {
     <Page title="Accounts" actions={actions}>
       <AccountDialog open={newAccount} onOpenChange={setNewAccount} onCreated={(a) => select(a.id)} />
       {selected ? <TransactionDialog key={selected.id} open={newTx} onOpenChange={setNewTx} accountId={selected.id} /> : null}
+      {selected ? <ImportDialog key={`i-${selected.id}`} open={importing} onOpenChange={setImporting} account={selected} /> : null}
       {selected ? <BalanceDialog key={`b-${selected.id}`} open={reconcile} onOpenChange={setReconcile} account={selected} /> : null}
 
       {accounts.isPending ? (
@@ -88,6 +91,9 @@ export function AccountsRoute() {
                   <h2 className="text-body-lg text-ink truncate font-semibold">{selected.name}</h2>
                   <Amount currency={selected.currency} minor={selected.balance_minor} size="lg" />
                 </div>
+                <Button size="sm" variant="outline" onClick={() => setImporting(true)} title="Import a bank statement CSV">
+                  <FileUp /> Import CSV
+                </Button>
                 <Button size="sm" variant="outline" onClick={() => setReconcile(true)} title="Type the balance your bank app shows">
                   <Scale /> Update balance
                 </Button>

@@ -747,6 +747,105 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /accounts/{id}/import/preview:
+    post:
+      operationId: previewImport
+      tags: [money]
+      summary: Parse a bank CSV into rows to review; nothing is saved
+      description: |
+        Without a mapping the server guesses one from the header row and
+        returns it, so the web can show it for the user to fix. Rows already
+        imported into this account come back with duplicate=true. The file is
+        parsed in memory and never stored.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportPreviewRequest'
+      responses:
+        '200':
+          description: parsed rows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportPreview'
+        '400':
+          description: not a CSV, over 2,000 rows, or a bad mapping
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: account not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /accounts/{id}/import:
+    post:
+      operationId: commitImport
+      tags: [money]
+      summary: Save reviewed rows into one account, skipping ones already imported
+      description: |
+        All rows are saved in one database transaction. A row whose
+        import_key is already on this account is skipped, not an error, so a
+        double submit or an overlapping statement can't post twice.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportCommit'
+      responses:
+        '200':
+          description: counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          description: invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: account or category not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /instruments:
     get:
       operationId: listInstruments
@@ -1460,6 +1559,130 @@ components:
           format: uuid
         note:
           type: string
+    ImportMapping:
+      type: object
+      description: Which CSV column holds what. Columns count from 0.
+      required: [skip_rows, date_col, date_order, description_col, decimal]
+      properties:
+        skip_rows:
+          type: integer
+          minimum: 0
+          description: lines before the first data row, the header included
+        date_col:
+          type: integer
+          minimum: 0
+        date_order:
+          type: string
+          enum: [DMY, MDY, YMD]
+        description_col:
+          type: integer
+          minimum: 0
+        amount_col:
+          type: integer
+          minimum: 0
+          description: one signed column; a DB/CR suffix or a sign_col sets the sign
+        sign_col:
+          type: integer
+          minimum: 0
+          description: a column saying DB/D/Debit (out) or CR/K/Kredit (in)
+        debit_col:
+          type: integer
+          minimum: 0
+          description: money out, used with credit_col instead of amount_col
+        credit_col:
+          type: integer
+          minimum: 0
+        decimal:
+          type: string
+          enum: [".", ","]
+          x-enum-varnames: [DecimalDot, DecimalComma]
+          description: decimal separator; the other one is read as thousands
+    ImportPreviewRequest:
+      type: object
+      required: [csv]
+      properties:
+        csv:
+          type: string
+          maxLength: 1048576
+        mapping:
+          $ref: '#/components/schemas/ImportMapping'
+    ImportPreview:
+      type: object
+      required: [mapping, header, rows]
+      properties:
+        mapping:
+          $ref: '#/components/schemas/ImportMapping'
+        header:
+          type: array
+          description: cells of the header row (or the first row), to label columns
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
+    ImportRow:
+      type: object
+      required: [line, description, duplicate]
+      properties:
+        line:
+          type: integer
+          description: 1-based line in the file
+        date:
+          type: string
+          format: date
+        amount_minor:
+          type: integer
+          format: int64
+        description:
+          type: string
+        import_key:
+          type: string
+        duplicate:
+          type: boolean
+          description: already imported into this account
+        error:
+          type: string
+          description: why this row can't be imported; it has no date or amount then
+    ImportCommit:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/ImportCommitRow'
+    ImportCommitRow:
+      type: object
+      required: [date, amount_minor]
+      properties:
+        date:
+          type: string
+          format: date
+        amount_minor:
+          type: integer
+          format: int64
+          description: signed, non-zero
+        note:
+          type: string
+        category_id:
+          type: string
+          format: uuid
+        import_key:
+          type: string
+          maxLength: 128
+          description: from the preview; a key already on the account is skipped
+    ImportResult:
+      type: object
+      required: [created, skipped]
+      properties:
+        created:
+          type: integer
+        skipped:
+          type: integer
+          description: rows whose import_key was already on the account
     TransferCreate:
       type: object
       required: [from_account_id, to_account_id, date, amount_minor]

@@ -275,3 +275,81 @@ func (r *Repo) DeleteTransaction(ctx context.Context, userID string, id uuid.UUI
 	}
 	return nil
 }
+
+// --- import -----------------------------------------------------------------
+
+// PreviewImport parses a bank CSV for one account and flags rows already
+// imported into it. Nothing is written.
+func (r *Repo) PreviewImport(ctx context.Context, userID string, accountID uuid.UUID, raw string, m *api.ImportMapping) (api.ImportPreview, error) {
+	acc, err := r.GetAccount(ctx, userID, accountID)
+	if err != nil {
+		return api.ImportPreview{}, err
+	}
+	p, err := ParseImport(raw, acc.Currency, m)
+	if err != nil {
+		return api.ImportPreview{}, err
+	}
+	keys := []string{}
+	for _, row := range p.Rows {
+		if row.ImportKey != nil {
+			keys = append(keys, *row.ImportKey)
+		}
+	}
+	rows, err := r.db.Query(ctx, `SELECT import_key FROM transactions
+		WHERE user_id = $1 AND account_id = $2 AND import_key = ANY($3)`, userID, accountID, keys)
+	if err != nil {
+		return api.ImportPreview{}, fmt.Errorf("find imported: %w", err)
+	}
+	have, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return api.ImportPreview{}, fmt.Errorf("find imported: %w", err)
+	}
+	seen := make(map[string]bool, len(have))
+	for _, k := range have {
+		seen[k] = true
+	}
+	for i, row := range p.Rows {
+		p.Rows[i].Duplicate = row.ImportKey != nil && seen[*row.ImportKey]
+	}
+	return p, nil
+}
+
+// CommitImport saves reviewed rows in one transaction. A row whose
+// import_key is already on the account is skipped by the unique index, so the
+// count of skipped rows is exact even under a concurrent double submit.
+func (r *Repo) CommitImport(ctx context.Context, userID string, accountID uuid.UUID, in []api.ImportCommitRow) (api.ImportResult, error) {
+	if _, err := r.GetAccount(ctx, userID, accountID); err != nil {
+		return api.ImportResult{}, err
+	}
+	var res api.ImportResult
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		// ponytail: one INSERT per row, fine for the 2,000-row cap; batch it if imports get bigger.
+		for _, row := range in {
+			if row.AmountMinor == 0 {
+				return ErrInvalid
+			}
+			note := ""
+			if row.Note != nil {
+				note = strings.TrimSpace(*row.Note)
+			}
+			tag, err := tx.Exec(ctx, `
+				INSERT INTO transactions (user_id, account_id, date, amount_minor, category_id, note, import_key)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)
+				ON CONFLICT (user_id, account_id, import_key) WHERE import_key IS NOT NULL DO NOTHING`,
+				userID, accountID, row.Date.Time, row.AmountMinor, row.CategoryId, note, row.ImportKey)
+			if err != nil {
+				return pgErr(err)
+			}
+			if tag.RowsAffected() == 1 {
+				res.Created++
+			} else {
+				res.Skipped++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return api.ImportResult{}, err
+	}
+	return res, nil
+}

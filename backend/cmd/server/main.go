@@ -139,6 +139,8 @@ func main() {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
+	// A 1 MB CSV import is the biggest body; JSON escaping can nearly double it.
+	r.Use(middleware.RequestSize(3 << 20))
 	r.Use(handler.ClosedRegistration(cfg.Auth.RegistrationOpen))
 	// Unauthenticated endpoints that cost argon2 or send email. Ten a minute per
 	// IP is well above a person mistyping and far below a guessing script.

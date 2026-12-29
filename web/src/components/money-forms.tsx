@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 const selectClass =
   "border-input dark:bg-input/30 h-9 w-full rounded-md border bg-transparent px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-function SelectField({ label, children, ...props }: React.ComponentProps<"select"> & { label: string }) {
+export function SelectField({ label, children, ...props }: React.ComponentProps<"select"> & { label: string }) {
   const id = useId();
   return (
     <div className="space-y-1.5">

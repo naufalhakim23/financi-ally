@@ -421,6 +421,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{id}/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse a bank CSV into rows to review; nothing is saved
+         * @description Without a mapping the server guesses one from the header row and
+         *     returns it, so the web can show it for the user to fix. Rows already
+         *     imported into this account come back with duplicate=true. The file is
+         *     parsed in memory and never stored.
+         */
+        post: operations["previewImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save reviewed rows into one account, skipping ones already imported
+         * @description All rows are saved in one database transaction. A row whose
+         *     import_key is already on this account is skipped, not an error, so a
+         *     double submit or an overlapping statement can't post twice.
+         */
+        post: operations["commitImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instruments": {
         parameters: {
             query?: never;
@@ -798,6 +843,73 @@ export interface components {
             /** Format: uuid */
             category_id?: string;
             note?: string;
+        };
+        /** @description Which CSV column holds what. Columns count from 0. */
+        ImportMapping: {
+            /** @description lines before the first data row, the header included */
+            skip_rows: number;
+            date_col: number;
+            /** @enum {string} */
+            date_order: "DMY" | "MDY" | "YMD";
+            description_col: number;
+            /** @description one signed column; a DB/CR suffix or a sign_col sets the sign */
+            amount_col?: number;
+            /** @description a column saying DB/D/Debit (out) or CR/K/Kredit (in) */
+            sign_col?: number;
+            /** @description money out, used with credit_col instead of amount_col */
+            debit_col?: number;
+            credit_col?: number;
+            /**
+             * @description decimal separator; the other one is read as thousands
+             * @enum {string}
+             */
+            decimal: "." | ",";
+        };
+        ImportPreviewRequest: {
+            csv: string;
+            mapping?: components["schemas"]["ImportMapping"];
+        };
+        ImportPreview: {
+            mapping: components["schemas"]["ImportMapping"];
+            /** @description cells of the header row (or the first row), to label columns */
+            header: string[];
+            rows: components["schemas"]["ImportRow"][];
+        };
+        ImportRow: {
+            /** @description 1-based line in the file */
+            line: number;
+            /** Format: date */
+            date?: string;
+            /** Format: int64 */
+            amount_minor?: number;
+            description: string;
+            import_key?: string;
+            /** @description already imported into this account */
+            duplicate: boolean;
+            /** @description why this row can't be imported; it has no date or amount then */
+            error?: string;
+        };
+        ImportCommit: {
+            rows: components["schemas"]["ImportCommitRow"][];
+        };
+        ImportCommitRow: {
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description signed, non-zero
+             */
+            amount_minor: number;
+            note?: string;
+            /** Format: uuid */
+            category_id?: string;
+            /** @description from the preview; a key already on the account is skipped */
+            import_key?: string;
+        };
+        ImportResult: {
+            created: number;
+            /** @description rows whose import_key was already on the account */
+            skipped: number;
         };
         TransferCreate: {
             /** Format: uuid */
@@ -1983,6 +2095,112 @@ export interface operations {
             };
             /** @description missing or invalid token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description parsed rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            /** @description not a CSV, over 2,000 rows, or a bad mapping */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description account not found, or not yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commitImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCommit"];
+            };
+        };
+        responses: {
+            /** @description counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description account or category not found, or not yours */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

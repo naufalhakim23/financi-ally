@@ -68,17 +68,22 @@ func ParseImport(raw, currency string, m *api.ImportMapping) (api.ImportPreview,
 		}
 		d := openapi_types.Date{Time: day}
 		row.Date, row.AmountMinor = &d, &amount
-		// Two identical rows in one file are both real (two coffees), so the
-		// key carries which copy this is. Re-importing the same file gives the
-		// same keys; that is what the unique index in 010 catches.
-		base := fmt.Sprintf("%s|%d|%s", day.Format(time.DateOnly), amount, strings.ToLower(row.Description))
-		seen[base]++
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", base, seen[base])))
-		key := hex.EncodeToString(sum[:16])
+		key := ImportKey(seen, day, amount, row.Description)
 		row.ImportKey = &key
 		out.Rows = append(out.Rows, row)
 	}
 	return out, nil
+}
+
+// ImportKey is a row's dedupe key. Two identical rows in one file are both
+// real (two coffees), so the key carries which copy this is, counted in seen.
+// Importing the same rows again gives the same keys; that is what the unique
+// index in 010 catches.
+func ImportKey(seen map[string]int, day time.Time, amount int64, desc string) string {
+	base := fmt.Sprintf("%s|%d|%s", day.Format(time.DateOnly), amount, strings.ToLower(desc))
+	seen[base]++
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", base, seen[base])))
+	return hex.EncodeToString(sum[:16])
 }
 
 func readCSV(raw string) ([][]string, error) {

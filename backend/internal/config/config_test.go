@@ -32,3 +32,17 @@ func TestLoadEnvOverride(t *testing.T) {
 		t.Errorf("db url override not applied: %q", cfg.Database.URL)
 	}
 }
+
+// Production must not silently answer every picture with the stand-in draft.
+func TestProductionNeedsScanKeyOrMock(t *testing.T) {
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("JWT_SECRET", "real")
+	t.Setenv("MAIL_MOCK", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("production loaded with no ANTHROPIC_API_KEY and no SCAN_MOCK")
+	}
+	t.Setenv("SCAN_MOCK", "true")
+	if _, err := Load(); err != nil {
+		t.Fatalf("SCAN_MOCK=true: %v", err)
+	}
+}

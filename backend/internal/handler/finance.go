@@ -6,6 +6,7 @@ import (
 
 	"github.com/naufalhakim23/financi-ally/backend/api"
 	"github.com/naufalhakim23/financi-ally/backend/internal/finance"
+	"github.com/naufalhakim23/financi-ally/backend/internal/scan"
 )
 
 // The validator middleware rejects unauthenticated calls to these routes
@@ -228,4 +229,46 @@ func (s *ServerImpl) CommitImport(ctx context.Context, req api.CommitImportReque
 		return nil, err
 	}
 	return api.CommitImport200JSONResponse(res), nil
+}
+
+// --- picture parsing -------------------------------------------------------
+
+func (s *ServerImpl) ScanPicture(ctx context.Context, req api.ScanPictureRequestObject) (api.ScanPictureResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	acc, err := s.fin.GetAccount(ctx, uid, req.Id)
+	if errors.Is(err, finance.ErrNotFound) {
+		return api.ScanPicture404JSONResponse(errNotFound), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Free checks first, then claim the scan, then the paid call.
+	mime, err := scan.CheckImage(req.Body.Image)
+	if err != nil {
+		return api.ScanPicture400JSONResponse(api.Error{Code: "invalid_input", Message: err.Error()}), nil
+	}
+	cats, err := s.fin.ListCategories(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	if err := scan.Reserve(ctx, s.db.Pool, uid, s.scanLimit); errors.Is(err, scan.ErrLimit) {
+		return api.ScanPicture429JSONResponse(api.Error{Code: "rate_limited", Message: err.Error()}), nil
+	} else if err != nil {
+		return nil, err
+	}
+	drafts, err := s.scan.Extract(ctx, mime, req.Body.Image, cats)
+	if err != nil && !errors.Is(err, scan.ErrUnreadable) {
+		return nil, err
+	}
+	rows, err := scan.Rows(drafts, acc.Currency, cats)
+	if errors.Is(err, scan.ErrUnreadable) {
+		return api.ScanPicture422JSONResponse(api.Error{Code: "unreadable", Message: err.Error()}), nil
+	}
+	if err := s.fin.FlagImported(ctx, uid, req.Id, rows); err != nil {
+		return nil, err
+	}
+	return api.ScanPicture200JSONResponse(api.ScanResult{Rows: rows}), nil
 }

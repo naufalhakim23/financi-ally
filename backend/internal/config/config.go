@@ -20,6 +20,16 @@ type Config struct {
 	OAuth    OAuthConfig
 	FX       FXConfig
 	Mail     MailConfig
+	Scan     ScanConfig
+}
+
+// ScanConfig holds picture parsing. An empty APIKey (or Mock=true) uses the
+// stand-in extractor, which returns a fixed draft without reading anything.
+type ScanConfig struct {
+	APIKey     string
+	Model      string
+	Mock       bool
+	DailyLimit int // scans per user per UTC day; 0 turns the cap off
 }
 
 // MailConfig holds the transactional-email settings. An empty APIKey (or
@@ -129,6 +139,12 @@ func Load() (*Config, error) {
 			From:   getEnv("MAIL_FROM", "Financi-Ally <onboarding@resend.dev>"),
 			Mock:   getEnvBool("MAIL_MOCK", false),
 		},
+		Scan: ScanConfig{
+			APIKey:     getEnv("ANTHROPIC_API_KEY", ""),
+			Model:      getEnv("SCAN_MODEL", "claude-haiku-4-5"),
+			Mock:       getEnvBool("SCAN_MOCK", false),
+			DailyLimit: getEnvInt("SCAN_DAILY_LIMIT", 20),
+		},
 	}
 
 	// A refresh token is a bearer credential for the whole account; shipping it
@@ -143,6 +159,11 @@ func Load() (*Config, error) {
 	// write credentials to the app log while the user received nothing.
 	if cfg.Server.Environment == "production" && !cfg.Mail.Mock && cfg.Mail.APIKey == "" {
 		return nil, errors.New("RESEND_API_KEY must be set in production (or MAIL_MOCK=true to acknowledge no email is sent)")
+	}
+	// The stand-in answers every picture with the same coffee; in production
+	// that would look like a working scanner that books made-up spending.
+	if cfg.Server.Environment == "production" && !cfg.Scan.Mock && cfg.Scan.APIKey == "" {
+		return nil, errors.New("ANTHROPIC_API_KEY must be set in production (or SCAN_MOCK=true to use the stand-in extractor)")
 	}
 	return cfg, nil
 }

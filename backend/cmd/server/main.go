@@ -22,6 +22,7 @@ import (
 	"github.com/naufalhakim23/financi-ally/backend/internal/handler"
 	"github.com/naufalhakim23/financi-ally/backend/internal/holdings"
 	"github.com/naufalhakim23/financi-ally/backend/internal/mail"
+	"github.com/naufalhakim23/financi-ally/backend/internal/scan"
 )
 
 func main() {
@@ -71,7 +72,8 @@ func main() {
 	fxRepo := fx.NewRepo(pool.Pool)
 	fxSvc := fx.NewService(fxRepo)
 
-	serverImpl := handler.NewServerImpl(pool, svc, fxSvc, oauth)
+	serverImpl := handler.NewServerImpl(pool, svc, fxSvc, oauth,
+		scan.New(cfg.Scan.APIKey, cfg.Scan.Model, cfg.Scan.Mock), cfg.Scan.DailyLimit)
 
 	// Hourly jobs, idempotent, so a tick at boot plus hourly covers restarts:
 	// SBN coupons post as income on their payment date, FX and prices refresh,

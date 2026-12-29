@@ -49,7 +49,7 @@ func WebCookieAuth(secure bool, path string) api.StrictMiddlewareFunc {
 		// oapi-codegen passes the Go handler name, not the contract's
 		// operationId — "Refresh", not "refresh".
 		switch operationID {
-		case "Register", "Login", "GoogleAuth", "ResetPassword", "Refresh", "Logout":
+		case "Register", "Login", "ResetPassword", "Refresh", "Logout":
 		default:
 			return next
 		}
@@ -120,8 +120,6 @@ func issuedRefreshToken(resp any) (string, bool) {
 	case api.Register200JSONResponse:
 		return v.RefreshToken, true
 	case api.Login200JSONResponse:
-		return v.RefreshToken, true
-	case api.GoogleAuth200JSONResponse:
 		return v.RefreshToken, true
 	case api.Refresh200JSONResponse:
 		return v.RefreshToken, true

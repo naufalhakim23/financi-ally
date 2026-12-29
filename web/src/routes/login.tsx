@@ -8,7 +8,7 @@ import { ErrorState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { HTTPError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { AuthShell } from "@/routes/auth-shell";
+import { AuthShell, SocialSignIn } from "@/routes/auth-shell";
 
 export function LoginRoute() {
   const { signIn } = useAuth();
@@ -68,6 +68,7 @@ export function LoginRoute() {
         </>
       }
     >
+      <SocialSignIn />
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {failure ? <ErrorState message={failure} /> : null}
 

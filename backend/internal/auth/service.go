@@ -23,9 +23,7 @@ var (
 	// ErrInvalidInput: malformed email or too-short password at the service
 	// trust boundary (defense in depth alongside OpenAPI binding).
 	ErrInvalidInput = errors.New("invalid input")
-	// ErrGoogleDisabled: Google OAuth not configured (empty client id).
-	ErrGoogleDisabled = errors.New("google oauth not configured")
-	// ErrOAuthUnverifiedEmail: Google returned an unverified email.
+	// ErrOAuthUnverifiedEmail: the provider hasn't verified the email.
 	ErrOAuthUnverifiedEmail = errors.New("oauth email not verified")
 )
 
@@ -52,18 +50,18 @@ var dummyHash = func() string {
 type Service struct {
 	repo         *Repo
 	jwt          *JWTService
-	google       *GoogleService
+	oauth        *OAuth
 	mail         mail.Sender // nil is tolerated; reset codes are then only logged
 	refreshTTL   time.Duration
 	baseCurrency string // default when register omits it
 }
 
 // NewService wires the service with its dependencies and policy knobs.
-func NewService(repo *Repo, jwt *JWTService, google *GoogleService, sender mail.Sender, refreshTTL time.Duration, baseCurrencyDefault string) *Service {
+func NewService(repo *Repo, jwt *JWTService, oauth *OAuth, sender mail.Sender, refreshTTL time.Duration, baseCurrencyDefault string) *Service {
 	return &Service{
 		repo:         repo,
 		jwt:          jwt,
-		google:       google,
+		oauth:        oauth,
 		mail:         sender,
 		refreshTTL:   refreshTTL,
 		baseCurrency: baseCurrencyDefault,
@@ -162,18 +160,17 @@ func (s *Service) Logout(ctx context.Context, userID, rawToken string) error {
 	return s.repo.RevokeRefreshToken(ctx, userID, hashToken(rawToken))
 }
 
-// GoogleLogin exchanges a Google authorization code (produced by the mobile
-// app's PKCE flow) for a verified identity, find-or-creates the user, and
-// starts a session. Returns ErrGoogleDisabled if Google isn't configured.
-func (s *Service) GoogleLogin(ctx context.Context, code, redirectURI string) (*Session, error) {
-	if s.google == nil || !s.google.Enabled() {
-		return nil, ErrGoogleDisabled
+// OAuthLogin redeems a provider's authorization code, find-or-creates the
+// user by provider id (or verified email), and starts a session.
+func (s *Service) OAuthLogin(ctx context.Context, provider, code string) (*Session, error) {
+	if s.oauth == nil {
+		return nil, ErrOAuthUnknown
 	}
-	providerUID, email, err := s.google.Exchange(ctx, code, redirectURI)
+	providerUID, email, err := s.oauth.Exchange(ctx, provider, code)
 	if err != nil {
 		return nil, err
 	}
-	user, err := s.repo.FindOrCreateOAuth(ctx, "google", providerUID, normalizeEmail(email))
+	user, err := s.repo.FindOrCreateOAuth(ctx, provider, providerUID, normalizeEmail(email))
 	if err != nil {
 		return nil, err
 	}

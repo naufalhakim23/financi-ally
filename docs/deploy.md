@@ -31,7 +31,15 @@ Get these before the first deploy:
 - [ ] **A backup bucket** on Cloudflare R2 or Backblaze B2 (both have free
       tiers), plus `rclone` on the VPS configured with it. The remote name goes
       in `BACKUP_REMOTE`; see [Backups](#backups).
-- [ ] *Optional:* Google OAuth client id and secret, if you want Google sign-in.
+- [ ] *Optional:* social sign-in apps. Each is free; fill in its id and secret
+      and its button appears. The callback URL to register is
+      `https://<your domain>/api/auth/oauth/<provider>/callback`.
+  - **Google:** Google Cloud console → APIs & Services → Credentials → OAuth
+    client ID, type "Web application".
+  - **GitHub:** Settings → Developer settings → OAuth Apps → New OAuth App.
+  - **Microsoft** (personal accounts: Outlook, Hotmail, Live): Azure portal →
+    App registrations → New registration, account type "Personal Microsoft
+    accounts only", then Certificates & secrets → New client secret.
 
 ## First deploy
 

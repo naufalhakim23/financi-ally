@@ -1,5 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
+
+import { ErrorState } from "@/components/states";
+import { buttonVariants } from "@/components/ui/button";
+import { api } from "@/lib/api";
 
 // One frame for every unauthenticated screen: centered card, brand above,
 // supporting link below. Keeping it here means the four auth routes differ only
@@ -30,6 +35,47 @@ export function AuthShell({
 
         {footer ? <div className="text-body text-dim mt-6 text-center">{footer}</div> : null}
       </div>
+    </div>
+  );
+}
+
+const providerNames = { google: "Google", github: "GitHub", microsoft: "Microsoft" } as const;
+
+const oauthErrors: Record<string, string> = {
+  failed: "That sign-in didn't go through. Try again.",
+  cancelled: "Sign-in was cancelled.",
+  unverified: "That account has no verified email address, so it can't be used here.",
+};
+
+// A button per provider the server has configured, and nothing at all when it
+// has none. Each is a plain link: the server runs the whole redirect dance and
+// lands on /app with the session cookie set, which the auth provider picks up
+// on boot the same way it does after a reload.
+export function SocialSignIn() {
+  const [params] = useSearchParams();
+  const { data } = useQuery({ queryKey: ["auth-providers"], queryFn: api.providers, staleTime: Infinity });
+  const providers = data?.providers ?? [];
+  const error = oauthErrors[params.get("oauth") ?? ""];
+  if (!providers.length && !error) return null;
+  return (
+    <div className="mb-4 space-y-2">
+      {error ? <ErrorState message={error} /> : null}
+      {providers.map((id) => (
+        <a
+          key={id}
+          href={`/api/auth/oauth/${id}/start`}
+          className={buttonVariants({ variant: "outline", className: "w-full" })}
+        >
+          Continue with {providerNames[id]}
+        </a>
+      ))}
+      {providers.length ? (
+        <div className="text-caption text-dim flex items-center gap-3 pt-2">
+          <span className="bg-outline h-px flex-1" />
+          or
+          <span className="bg-outline h-px flex-1" />
+        </div>
+      ) : null}
     </div>
   );
 }

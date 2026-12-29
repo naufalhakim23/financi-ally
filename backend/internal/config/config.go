@@ -14,12 +14,12 @@ const devJWTSecret = "change-this-jwt-secret-in-production"
 
 // Config holds application configuration.
 type Config struct {
-	Server    ServerConfig
-	Database  DatabaseConfig
-	Auth      AuthConfig
-	Google    GoogleOAuthConfig
-	FX        FXConfig
-	Mail      MailConfig
+	Server   ServerConfig
+	Database DatabaseConfig
+	Auth     AuthConfig
+	OAuth    OAuthConfig
+	FX       FXConfig
+	Mail     MailConfig
 }
 
 // MailConfig holds the transactional-email settings. An empty APIKey (or
@@ -78,13 +78,16 @@ type AuthConfig struct {
 	WebCookiePath string
 }
 
-// GoogleOAuthConfig holds the server-side Google OAuth client used to exchange
-// the authorization code that the mobile app (expo-auth-session, PKCE) produces.
-// ClientSecret lives on the server only; the app never sees it.
-type GoogleOAuthConfig struct {
-	ClientID     string
-	ClientSecret string
+// OAuthConfig holds the sign-in providers' clients. A provider with an empty
+// id or secret is off. RedirectBase is the callback prefix as the browser sees
+// it; register RedirectBase/<provider>/callback with each provider.
+type OAuthConfig struct {
+	RedirectBase              string
+	Google, GitHub, Microsoft OAuthClient
 }
+
+// OAuthClient mirrors auth.OAuthClient so main can convert one to the other.
+type OAuthClient struct{ ID, Secret string }
 
 // Load reads configuration from environment variables, applying defaults.
 // In production it fails fast on a missing JWT secret.
@@ -111,9 +114,11 @@ func Load() (*Config, error) {
 			WebCookiePath:       getEnv("WEB_COOKIE_PATH", "/api/auth"),
 			RegistrationOpen:    getEnvBool("REGISTRATION_OPEN", true),
 		},
-		Google: GoogleOAuthConfig{
-			ClientID:     getEnv("GOOGLE_OAUTH_CLIENT_ID", ""),
-			ClientSecret: getEnv("GOOGLE_OAUTH_CLIENT_SECRET", ""),
+		OAuth: OAuthConfig{
+			RedirectBase: getEnv("OAUTH_REDIRECT_BASE", "http://localhost:5180/api/auth/oauth"),
+			Google:       OAuthClient{getEnv("GOOGLE_OAUTH_CLIENT_ID", ""), getEnv("GOOGLE_OAUTH_CLIENT_SECRET", "")},
+			GitHub:       OAuthClient{getEnv("GITHUB_OAUTH_CLIENT_ID", ""), getEnv("GITHUB_OAUTH_CLIENT_SECRET", "")},
+			Microsoft:    OAuthClient{getEnv("MICROSOFT_OAUTH_CLIENT_ID", ""), getEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "")},
 		},
 		FX: FXConfig{
 			BaseCurrencies:    []string{"EUR", "USD", "IDR", "GBP", "JPY", "SGD", "MYR", "AUD"},

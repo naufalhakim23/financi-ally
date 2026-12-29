@@ -176,8 +176,7 @@ export const api = {
   login: (email: string, password: string) =>
     client.POST("/auth/login", { body: { email, password } }).then(unwrap),
 
-  google: (code: string, redirectUri: string) =>
-    client.POST("/auth/google", { body: { code, redirect_uri: redirectUri } }).then(unwrap),
+  providers: () => client.GET("/auth/providers").then(unwrap),
 
   // Answers 204 whether or not the address is registered — the UI must say
   // "if that address has an account…" and never confirm one exists.

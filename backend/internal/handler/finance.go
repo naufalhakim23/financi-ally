@@ -191,3 +191,41 @@ func (s *ServerImpl) CreateTransfer(ctx context.Context, req api.CreateTransferR
 	}
 	return api.CreateTransfer201JSONResponse{Transactions: txs}, nil
 }
+
+// --- import -----------------------------------------------------------------
+
+func (s *ServerImpl) PreviewImport(ctx context.Context, req api.PreviewImportRequestObject) (api.PreviewImportResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.fin.PreviewImport(ctx, uid, req.Id, req.Body.Csv, req.Body.Mapping)
+	if errors.Is(err, finance.ErrNotFound) {
+		return api.PreviewImport404JSONResponse(errNotFound), nil
+	}
+	if errors.Is(err, finance.ErrBadCSV) || errors.Is(err, finance.ErrInvalid) {
+		return api.PreviewImport400JSONResponse(api.Error{Code: "invalid_input", Message: err.Error()}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.PreviewImport200JSONResponse(p), nil
+}
+
+func (s *ServerImpl) CommitImport(ctx context.Context, req api.CommitImportRequestObject) (api.CommitImportResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.fin.CommitImport(ctx, uid, req.Id, req.Body.Rows)
+	if errors.Is(err, finance.ErrNotFound) {
+		return api.CommitImport404JSONResponse(errNotFound), nil
+	}
+	if errors.Is(err, finance.ErrInvalid) {
+		return api.CommitImport400JSONResponse(errInvalid), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.CommitImport200JSONResponse(res), nil
+}

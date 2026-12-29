@@ -53,6 +53,6 @@ clean:
 	@rm -rf bin tmp
 
 install-tools:
-	@go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@latest
+	@go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0
 	@go install github.com/air-verse/air@latest
 	@echo "tools installed in $(GOBIN)"

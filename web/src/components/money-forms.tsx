@@ -2,7 +2,7 @@ import { toMinor } from "@financially/domain/money";
 import { useId, useState, type ReactNode } from "react";
 
 import { Field } from "@/components/field";
-import { decimalsFor, formatValue } from "@/components/money";
+import { decimalsFor, formatMoney, formatValue, useHidden } from "@/components/money";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -320,6 +320,64 @@ export function TransactionDialog({
         </SelectField>
       ) : null}
       <Field label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+    </FormDialog>
+  );
+}
+
+// --- balance update ---------------------------------------------------------
+
+/**
+ * Type what the bank app shows; one uncategorised "Balance update" row closes the gap,
+ * so a month of untracked spending costs one number instead of dozens of entries.
+ */
+export function BalanceDialog({ open, onOpenChange, account }: { open: boolean; onOpenChange: (o: boolean) => void; account: Account }) {
+  const [raw, setRaw] = useState("");
+  const hidden = useHidden();
+  const liability = isLiability(account.kind);
+  let typed: number | null = null;
+  let error: string | null = null;
+  if (raw.trim()) {
+    try {
+      typed = toMinor(account.currency, raw.replace(/[,_ ]/g, ""));
+    } catch {
+      error = `Not a valid ${account.currency} amount`;
+    }
+  }
+  // What you owe is stored negative, same as the account form.
+  const target = typed === null ? null : liability ? -typed : typed;
+  const diff = target === null ? 0 : target - account.balance_minor;
+  const create = useMoneyMutation(authedApi.createTransaction, {
+    onSuccess: () => {
+      onOpenChange(false);
+      setRaw("");
+    },
+  });
+
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Update ${account.name} balance`}
+      submitLabel="Update balance"
+      disabled={target === null || diff === 0 || create.isPending}
+      onSubmit={() => create.mutate({ account_id: account.id, date: today(), amount_minor: diff, note: "Balance update" })}
+    >
+      <Field
+        label={liability ? "Currently owed" : "Balance in your bank app"}
+        inputMode="decimal"
+        value={raw}
+        onChange={(e) => setRaw(e.target.value)}
+        error={error}
+        autoFocus
+        className="font-mono"
+        hint={
+          target === null
+            ? `Now ${formatMoney(account.currency, account.balance_minor, hidden)}.`
+            : diff === 0
+              ? "Already matches."
+              : `Adds one ${diff > 0 ? "+" : ""}${formatMoney(account.currency, diff, hidden)} "Balance update" with no category.`
+        }
+      />
     </FormDialog>
   );
 }

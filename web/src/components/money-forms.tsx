@@ -19,7 +19,7 @@ import {
   useInstruments,
   useMoneyMutation,
 } from "@/lib/money";
-import { LOT, usePrefs } from "@/lib/prefs";
+import { LOT, setPref, usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 // ponytail: native <select> instead of the radix Select; it is keyboard- and
@@ -198,11 +198,17 @@ export function TransactionDialog({
   const [amount, setAmount] = useState("");
   const [toAmount, setToAmount] = useState("");
   const [date, setDate] = useState(today);
-  const [categoryId, setCategoryId] = useState("");
+  // null = not picked yet, so the last category used for this type is offered.
+  const [pickedCategory, setCategoryId] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const { lastAccountId, lastCategory } = usePrefs();
 
-  // Fall back to the first account so the form is usable without a click.
-  const from = accounts.find((a) => a.id === (fromId || accountId)) ?? accounts[0];
+  // The account in view wins, then the last one used, then the first, so the form is usable without a click.
+  const from =
+    accounts.find((a) => a.id === (fromId || accountId)) ?? accounts.find((a) => a.id === lastAccountId) ?? accounts[0];
+  const remembered = mode === "transfer" ? undefined : lastCategory?.[mode];
+  const categoryId =
+    pickedCategory ?? (categories.some((c) => c.id === remembered && c.kind === mode) ? remembered! : "");
   const to = accounts.find((a) => a.id === toId && a.id !== from?.id);
   const crossCurrency = mode === "transfer" && !!from && !!to && from.currency !== to.currency;
   const amt = parseAmount(from?.currency ?? "IDR", amount);
@@ -213,11 +219,22 @@ export function TransactionDialog({
     setAmount("");
     setToAmount("");
     setNote("");
-    setCategoryId("");
+    setCategoryId(null);
     setFromId("");
   };
-  const createTx = useMoneyMutation(authedApi.createTransaction, { onSuccess: reset });
-  const createTransfer = useMoneyMutation(authedApi.createTransfer, { onSuccess: reset });
+  const createTx = useMoneyMutation(authedApi.createTransaction, {
+    onSuccess: (tx) => {
+      setPref("lastAccountId", tx.account_id);
+      if (mode !== "transfer") setPref("lastCategory", { ...lastCategory, [mode]: tx.category_id ?? "" });
+      reset();
+    },
+  });
+  const createTransfer = useMoneyMutation(authedApi.createTransfer, {
+    onSuccess: () => {
+      if (from) setPref("lastAccountId", from.id);
+      reset();
+    },
+  });
   const pending = createTx.isPending || createTransfer.isPending;
 
   const invalid =
@@ -259,7 +276,15 @@ export function TransactionDialog({
       disabled={invalid || pending}
       onSubmit={submit}
     >
-      <SegmentedControl name="tx-mode" label="Type" value={mode} options={MODES} onChange={setMode} className="w-full [&>label]:flex-1" />
+      <SegmentedControl
+        name="tx-mode"
+        label="Type"
+        value={mode}
+        options={MODES}
+        onChange={(m) => {
+          setMode(m);
+          setCategoryId(null);
+        }} className="w-full [&>label]:flex-1" />
       <div className={cn("grid gap-3", mode === "transfer" && "grid-cols-2")}>
         <SelectField label={mode === "transfer" ? "From" : "Account"} value={from?.id ?? ""} onChange={(e) => setFromId(e.target.value)}>
           {accounts.map((a) => (

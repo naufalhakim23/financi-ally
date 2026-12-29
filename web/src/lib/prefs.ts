@@ -1,9 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-// Display preferences, per browser like the theme. They change how numbers
-// are shown and typed, never what is stored (quantities stay in shares).
+// Preferences, per browser like the theme. They change how numbers are shown
+// and typed, and what quick-add starts with, never what is stored.
 
-export type Prefs = { coupons: "gross" | "net"; idxUnit: "shares" | "lots"; hideBalances: boolean };
+export type Prefs = {
+  coupons: "gross" | "net";
+  idxUnit: "shares" | "lots";
+  hideBalances: boolean;
+  /** Quick-add starts where the last one ended. */
+  lastAccountId?: string;
+  lastCategory?: { expense?: string; income?: string };
+};
 
 const KEY = "fa_prefs";
 // Balances start hidden: this gets opened on shared screens and in public.

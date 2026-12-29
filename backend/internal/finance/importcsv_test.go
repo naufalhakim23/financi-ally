@@ -49,15 +49,15 @@ func TestParseDate(t *testing.T) {
 		in    string
 		order api.ImportMappingDateOrder
 	}{
-		{"29/12/2026", api.DMY}, {"29-12-26", api.DMY}, {"2026-12-29", api.YMD}, {"12/29/2026", api.MDY},
-		{"29 Des 2026", api.DMY}, {"29-Dec-2026", api.DMY}, {"29/12/2026 14:03", api.DMY},
+		{"29/12/2026", api.ImportMappingDateOrderDMY}, {"29-12-26", api.ImportMappingDateOrderDMY}, {"2026-12-29", api.ImportMappingDateOrderYMD}, {"12/29/2026", api.ImportMappingDateOrderMDY},
+		{"29 Des 2026", api.ImportMappingDateOrderDMY}, {"29-Dec-2026", api.ImportMappingDateOrderDMY}, {"29/12/2026 14:03", api.ImportMappingDateOrderDMY},
 	} {
 		if got, err := parseDate(c.in, c.order); err != nil || !got.Equal(want) {
 			t.Errorf("parseDate(%q) = %v, %v", c.in, got, err)
 		}
 	}
 	for _, bad := range []string{"29/12", "31/02/2026", "PEND", ""} {
-		if _, err := parseDate(bad, api.DMY); err == nil {
+		if _, err := parseDate(bad, api.ImportMappingDateOrderDMY); err == nil {
 			t.Errorf("parseDate(%q) accepted", bad)
 		}
 	}
@@ -80,7 +80,7 @@ func TestParseImportGuessesBankLayout(t *testing.T) {
 	}
 	m := p.Mapping
 	if m.SkipRows != 3 || m.DateCol != 0 || m.DescriptionCol != 1 || m.AmountCol == nil || *m.AmountCol != 3 ||
-		m.SignCol == nil || *m.SignCol != 4 || m.Decimal != api.DecimalComma || m.DateOrder != api.DMY {
+		m.SignCol == nil || *m.SignCol != 4 || m.Decimal != api.DecimalComma || m.DateOrder != api.ImportMappingDateOrderDMY {
 		t.Fatalf("mapping = %+v", m)
 	}
 	if len(p.Rows) != 4 {
@@ -105,7 +105,7 @@ func TestParseImportDebitCredit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Mapping.DebitCol == nil || p.Mapping.DateOrder != api.YMD || p.Mapping.Decimal != api.DecimalDot {
+	if p.Mapping.DebitCol == nil || p.Mapping.DateOrder != api.ImportMappingDateOrderYMD || p.Mapping.Decimal != api.DecimalDot {
 		t.Fatalf("mapping = %+v", p.Mapping)
 	}
 	if *p.Rows[0].AmountMinor != -25_000 || *p.Rows[1].AmountMinor != 10_000_000 {

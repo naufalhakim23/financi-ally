@@ -466,6 +466,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{id}/trades/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse a broker trade CSV into trades to review; nothing is saved
+         * @description Symbols are matched to instruments you already have (public or your
+         *     own manual ones); an unknown symbol is an error on that row. Rows
+         *     already imported into this account come back with duplicate=true.
+         */
+        post: operations["previewTradeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/trades/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save reviewed trades into one account, skipping ones already imported
+         * @description All trades are saved in one database transaction, each with its cash
+         *     leg when move_cash is set. A trade whose import_key is already on the
+         *     account is skipped with its cash leg. If any position would go
+         *     negative at the end, nothing is saved.
+         */
+        post: operations["commitTradeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instruments": {
         parameters: {
             query?: never;
@@ -910,6 +955,68 @@ export interface components {
             created: number;
             /** @description rows whose import_key was already on the account */
             skipped: number;
+        };
+        /** @description Which CSV column holds what. Columns count from 0. */
+        TradeImportMapping: {
+            skip_rows: number;
+            date_col: number;
+            /** @enum {string} */
+            date_order: "DMY" | "MDY" | "YMD";
+            symbol_col: number;
+            /** @description B/Buy/Beli or S/Sell/Jual */
+            side_col: number;
+            qty_col: number;
+            price_col: number;
+            fee_col?: number;
+            /** @enum {string} */
+            decimal: "." | ",";
+            /**
+             * @description lots are 100 shares (IDX)
+             * @enum {string}
+             */
+            qty_unit: "shares" | "lots";
+        };
+        TradeImportPreviewRequest: {
+            csv: string;
+            mapping?: components["schemas"]["TradeImportMapping"];
+        };
+        TradeImportPreview: {
+            mapping: components["schemas"]["TradeImportMapping"];
+            header: string[];
+            rows: components["schemas"]["TradeImportRow"][];
+        };
+        TradeImportRow: {
+            line: number;
+            /** Format: date */
+            date?: string;
+            symbol: string;
+            /** Format: uuid */
+            instrument_id?: string;
+            side?: components["schemas"]["TradeSide"];
+            qty?: components["schemas"]["Decimal"];
+            price?: components["schemas"]["Decimal"];
+            /** Format: int64 */
+            fee_minor?: number;
+            import_key?: string;
+            duplicate: boolean;
+            error?: string;
+        };
+        TradeImportCommit: {
+            /** @description also record each trade's cash leg in the account */
+            move_cash?: boolean;
+            rows: components["schemas"]["TradeImportCommitRow"][];
+        };
+        TradeImportCommitRow: {
+            /** Format: uuid */
+            instrument_id: string;
+            /** Format: date */
+            date: string;
+            side: components["schemas"]["TradeSide"];
+            qty: components["schemas"]["Decimal"];
+            price: components["schemas"]["Decimal"];
+            /** Format: int64 */
+            fee_minor?: number;
+            import_key?: string;
         };
         TransferCreate: {
             /** Format: uuid */
@@ -2201,6 +2308,121 @@ export interface operations {
             };
             /** @description account or category not found, or not yours */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewTradeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeImportPreview"];
+                };
+            };
+            /** @description not a CSV, over 2,000 rows, a bad mapping, or invalid rows */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description account or instrument not found, or not yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commitTradeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeImportCommit"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description not a CSV, over 2,000 rows, a bad mapping, or invalid rows */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description account or instrument not found, or not yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description a position would go negative */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

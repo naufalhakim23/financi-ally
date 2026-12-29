@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/naufalhakim23/financi-ally/backend/api"
+	"github.com/naufalhakim23/financi-ally/backend/internal/finance"
 	"github.com/naufalhakim23/financi-ally/backend/internal/holdings"
 )
 
@@ -194,4 +195,42 @@ func (s *ServerImpl) GetPortfolioHistory(ctx context.Context, req api.GetPortfol
 		return nil, err
 	}
 	return api.GetPortfolioHistory200JSONResponse(h), nil
+}
+
+// --- trade import -----------------------------------------------------------
+
+func (s *ServerImpl) PreviewTradeImport(ctx context.Context, req api.PreviewTradeImportRequestObject) (api.PreviewTradeImportResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.hold.PreviewTradeImport(ctx, uid, req.Id, req.Body.Csv, req.Body.Mapping)
+	switch {
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.PreviewTradeImport404JSONResponse(errNotFound), nil
+	case errors.Is(err, finance.ErrBadCSV):
+		return api.PreviewTradeImport400JSONResponse(api.Error{Code: "invalid_input", Message: err.Error()}), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.PreviewTradeImport200JSONResponse(p), nil
+}
+
+func (s *ServerImpl) CommitTradeImport(ctx context.Context, req api.CommitTradeImportRequestObject) (api.CommitTradeImportResponseObject, error) {
+	uid, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.hold.ImportTrades(ctx, uid, req.Id, *req.Body)
+	switch {
+	case errors.Is(err, holdings.ErrInvalid):
+		return api.CommitTradeImport400JSONResponse(errInvalid), nil
+	case errors.Is(err, holdings.ErrNotFound):
+		return api.CommitTradeImport404JSONResponse(errNotFound), nil
+	case errors.Is(err, holdings.ErrOversell):
+		return api.CommitTradeImport409JSONResponse(errOversell), nil
+	case err != nil:
+		return nil, err
+	}
+	return api.CommitTradeImport200JSONResponse(res), nil
 }

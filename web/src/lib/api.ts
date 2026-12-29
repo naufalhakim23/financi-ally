@@ -33,6 +33,9 @@ export type TransferCreate = S["TransferCreate"];
 export type ImportMapping = S["ImportMapping"];
 export type ImportPreview = S["ImportPreview"];
 export type ImportCommitRow = S["ImportCommitRow"];
+export type TradeImportMapping = S["TradeImportMapping"];
+export type TradeImportPreview = S["TradeImportPreview"];
+export type TradeImportCommit = S["TradeImportCommit"];
 export type Exchange = S["Exchange"];
 export type Instrument = S["Instrument"];
 export type InstrumentCreate = S["InstrumentCreate"];
@@ -226,6 +229,10 @@ export const authedApi = {
     authed(() => client.POST("/accounts/{id}/import/preview", { params: { path: { id } }, body })),
   commitImport: ({ id, rows }: { id: string; rows: ImportCommitRow[] }) =>
     authed(() => client.POST("/accounts/{id}/import", { params: { path: { id } }, body: { rows } })),
+  previewTradeImport: ({ id, ...body }: { id: string; csv: string; mapping?: TradeImportMapping }) =>
+    authed(() => client.POST("/accounts/{id}/trades/import/preview", { params: { path: { id } }, body })),
+  commitTradeImport: ({ id, ...body }: TradeImportCommit & { id: string }) =>
+    authed(() => client.POST("/accounts/{id}/trades/import", { params: { path: { id } }, body })),
 
   listInstruments: () => authed(() => client.GET("/instruments")),
   createInstrument: (body: InstrumentCreate) => authed(() => client.POST("/instruments", { body })),

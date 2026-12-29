@@ -1,4 +1,5 @@
-// Package scan reads a receipt or transfer screenshot into draft rows. It
+// Package scan reads a receipt, a transfer screenshot or an email into draft
+// rows. It
 // never saves: the rows go through the same review and commit as a bank CSV
 // import, so the model proposes and the user decides.
 package scan
@@ -27,8 +28,11 @@ import (
 var (
 	// ErrInvalidImage is rejected before any paid call.
 	ErrInvalidImage = errors.New("send a JPEG, PNG or WebP under 2 MB")
+	// ErrNoText is an empty paste, an email with no readable text part, or
+	// one over 1 MB.
+	ErrNoText = errors.New("paste an email, or upload a .eml under 1 MB")
 	// ErrUnreadable means the model ran but found nothing to book.
-	ErrUnreadable = errors.New("no transaction could be read from that picture")
+	ErrUnreadable = errors.New("no transaction could be read from that")
 	// ErrLimit is the per-user daily cap, checked before the model is called.
 	ErrLimit = errors.New("daily scan limit reached; try again tomorrow")
 )
@@ -48,9 +52,10 @@ type Draft struct {
 	CategoryID  string `json:"category_id"`
 }
 
-// Extractor reads one picture. Claude in production; the stand-in otherwise.
+// Extractor reads one picture, or email text when mime is "text/plain".
+// Claude in production; the stand-in otherwise.
 type Extractor interface {
-	Extract(ctx context.Context, mime string, image []byte, categories []api.Category) ([]Draft, error)
+	Extract(ctx context.Context, mime string, data []byte, categories []api.Category) ([]Draft, error)
 }
 
 // New picks the extractor: no key (or mock) gives the stand-in, so local dev
@@ -84,17 +89,17 @@ type claude struct {
 	model  anthropic.Model
 }
 
-const prompt = `You read a photographed receipt or a screenshot of a bank or e-wallet transfer and return the transactions it records, for a personal finance app.
+const prompt = `You read a photographed receipt, a screenshot of a bank or e-wallet transfer, or an email (a bank, e-wallet or shop notification or receipt) and return the transactions it records, for a personal finance app.
 
 Rules:
 - One entry per payment or transfer shown, usually exactly one. A receipt is one entry: its total, never a line item or subtotal.
 - "amount" is the final amount paid, a plain decimal with "." as the decimal point and no thousands separators or symbols. Indonesian prints "45.000" or "Rp45.000,-" for forty-five thousand rupiah: return "45000".
 - "direction" is "out" for money spent or sent, "in" for money received.
 - "currency" is an ISO 4217 code; infer it from symbols or language, or leave it empty.
-- "date" is YYYY-MM-DD, or empty if none is printed. Do not guess.
+- "date" is YYYY-MM-DD, or empty if none is printed. Do not guess. For an email with no transaction date in its text, use the email's Date header.
 - "description" is short: the merchant, or the other party of the transfer.
 - "category_id" must be one of the listed ids, or empty if none fits or you are unsure.
-- Return no entries if the picture is not a receipt or transfer. Never invent values.`
+- Return no entries if it records no payment or transfer (a promotion, a login alert, an OTP). Never invent values.`
 
 var schema = map[string]any{
 	"type": "object",
@@ -120,7 +125,11 @@ var schema = map[string]any{
 	"additionalProperties": false,
 }
 
-func (c *claude) Extract(ctx context.Context, mime string, image []byte, categories []api.Category) ([]Draft, error) {
+func (c *claude) Extract(ctx context.Context, mime string, data []byte, categories []api.Category) ([]Draft, error) {
+	input := anthropic.NewImageBlockBase64(mime, base64.StdEncoding.EncodeToString(data))
+	if mime == "text/plain" {
+		input = anthropic.NewTextBlock("The email:\n\n" + string(data))
+	}
 	var cats strings.Builder
 	cats.WriteString("Categories (id: kind name):\n")
 	for _, cat := range categories {
@@ -132,12 +141,12 @@ func (c *claude) Extract(ctx context.Context, mime string, image []byte, categor
 		System:       []anthropic.TextBlockParam{{Text: prompt}},
 		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}},
 		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(
-			anthropic.NewImageBlockBase64(mime, base64.StdEncoding.EncodeToString(image)),
+			input,
 			anthropic.NewTextBlock(cats.String()),
 		)},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("scan picture: %w", err)
+		return nil, fmt.Errorf("scan: %w", err)
 	}
 	// A refusal or a cut-off answer has no usable JSON; that is "unreadable"
 	// to the user, not a 500.
@@ -148,7 +157,7 @@ func (c *claude) Extract(ctx context.Context, mime string, image []byte, categor
 		if text, ok := block.AsAny().(anthropic.TextBlock); ok {
 			var out struct{ Transactions []Draft }
 			if err := json.Unmarshal([]byte(text.Text), &out); err != nil {
-				return nil, fmt.Errorf("scan picture: decode: %w", err)
+				return nil, fmt.Errorf("scan: decode: %w", err)
 			}
 			return out.Transactions, nil
 		}

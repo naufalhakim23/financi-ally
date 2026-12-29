@@ -231,7 +231,7 @@ func (s *ServerImpl) CommitImport(ctx context.Context, req api.CommitImportReque
 	return api.CommitImport200JSONResponse(res), nil
 }
 
-// --- picture parsing -------------------------------------------------------
+// --- picture and email parsing -------------------------------------------------------
 
 func (s *ServerImpl) ScanPicture(ctx context.Context, req api.ScanPictureRequestObject) (api.ScanPictureResponseObject, error) {
 	uid, err := userID(ctx)
@@ -246,7 +246,17 @@ func (s *ServerImpl) ScanPicture(ctx context.Context, req api.ScanPictureRequest
 		return nil, err
 	}
 	// Free checks first, then claim the scan, then the paid call.
-	mime, err := scan.CheckImage(req.Body.Image)
+	mime, data, err := "text/plain", []byte(nil), error(nil)
+	if req.Body.Text != nil {
+		var text string
+		text, err = scan.EmailText(*req.Body.Text)
+		data = []byte(text)
+	} else if req.Body.Image != nil {
+		data = *req.Body.Image
+		mime, err = scan.CheckImage(data)
+	} else {
+		err = scan.ErrInvalidImage
+	}
 	if err != nil {
 		return api.ScanPicture400JSONResponse(api.Error{Code: "invalid_input", Message: err.Error()}), nil
 	}
@@ -259,7 +269,7 @@ func (s *ServerImpl) ScanPicture(ctx context.Context, req api.ScanPictureRequest
 	} else if err != nil {
 		return nil, err
 	}
-	drafts, err := s.scan.Extract(ctx, mime, req.Body.Image, cats)
+	drafts, err := s.scan.Extract(ctx, mime, data, cats)
 	if err != nil && !errors.Is(err, scan.ErrUnreadable) {
 		return nil, err
 	}

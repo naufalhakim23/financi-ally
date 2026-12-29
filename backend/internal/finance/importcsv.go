@@ -140,7 +140,7 @@ var (
 // the first 15) and matches columns by keyword. Anything it gets wrong the
 // user fixes in the preview.
 func guessMapping(records [][]string) api.ImportMapping {
-	m := api.ImportMapping{SkipRows: 0, DateCol: 0, DescriptionCol: 1, AmountCol: ptr(2), DateOrder: api.DMY, Decimal: api.DecimalDot}
+	m := api.ImportMapping{SkipRows: 0, DateCol: 0, DescriptionCol: 1, AmountCol: ptr(2), DateOrder: api.ImportMappingDateOrderDMY, Decimal: api.DecimalDot}
 	for i, rec := range records {
 		if i >= 15 {
 			break
@@ -188,7 +188,7 @@ var (
 // guessFormats reads the first data rows: "1.250.000,00" means a decimal
 // comma, "2026-12-29" means year first. Day first is the Indonesian default.
 func guessFormats(data [][]string, m api.ImportMapping) (api.ImportMappingDecimal, api.ImportMappingDateOrder) {
-	dec, order := api.DecimalDot, api.DMY
+	dec, order := api.DecimalDot, api.ImportMappingDateOrderDMY
 	for i, rec := range data {
 		if i >= 20 {
 			break
@@ -199,7 +199,7 @@ func guessFormats(data [][]string, m api.ImportMapping) (api.ImportMappingDecima
 			}
 		}
 		if isoDate.MatchString(cell(rec, &m.DateCol)) {
-			order = api.YMD
+			order = api.ImportMappingDateOrderYMD
 		}
 	}
 	return dec, order
@@ -276,9 +276,9 @@ func parseDate(s string, order api.ImportMappingDateOrder) (time.Time, error) {
 		}
 	} else {
 		switch order {
-		case api.YMD:
+		case api.ImportMappingDateOrderYMD:
 			y, mo, d = atoi(parts[0], &err), atoi(parts[1], &err), atoi(parts[2], &err)
-		case api.MDY:
+		case api.ImportMappingDateOrderMDY:
 			mo, d, y = atoi(parts[0], &err), atoi(parts[1], &err), atoi(parts[2], &err)
 		default:
 			d, mo, y = atoi(parts[0], &err), atoi(parts[1], &err), atoi(parts[2], &err)
@@ -348,12 +348,7 @@ func parseAmount(s string, dec api.ImportMappingDecimal, currency string) (int64
 		neg, raw = !neg, raw[:len(raw)-1]
 	}
 	raw = strings.TrimPrefix(raw, "+")
-	thousands, decimal := ",", "."
-	if dec == api.DecimalComma {
-		thousands, decimal = ".", ","
-	}
-	raw = strings.ReplaceAll(raw, thousands, "")
-	raw = strings.Replace(raw, decimal, ".", 1)
+	raw = plainNumber(raw, dec)
 	// "25000.00" on a zero-decimal currency is 25000: drop zero cents only.
 	if whole, frac, ok := strings.Cut(raw, "."); ok {
 		frac = strings.TrimRight(frac, "0")
@@ -373,6 +368,16 @@ func parseAmount(s string, dec api.ImportMappingDecimal, currency string) (int64
 		n = -n
 	}
 	return n, nil
+}
+
+// plainNumber drops thousands separators and turns the decimal mark into ".".
+func plainNumber(raw string, dec api.ImportMappingDecimal) string {
+	thousands, decimal := ",", "."
+	if dec == api.DecimalComma {
+		thousands, decimal = ".", ","
+	}
+	raw = strings.ReplaceAll(strings.ReplaceAll(raw, " ", ""), thousands, "")
+	return strings.Replace(raw, decimal, ".", 1)
 }
 
 func parseOptional(s string, dec api.ImportMappingDecimal, currency string) (int64, error) {

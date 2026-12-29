@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { ImportMapping } from "@/lib/api";
+import type { ImportMapping, TradeImportMapping } from "@/lib/api";
 
 // Preferences, per browser like the theme. They change how numbers are shown
 // and typed, and what quick-add starts with, never what is stored.
@@ -14,6 +14,7 @@ export type Prefs = {
   lastCategory?: { expense?: string; income?: string };
   /** CSV column mapping per account, so the second import is upload and go. */
   importMappings?: Record<string, ImportMapping>;
+  tradeImportMappings?: Record<string, TradeImportMapping>;
 };
 
 const KEY = "fa_prefs";

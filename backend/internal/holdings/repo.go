@@ -310,39 +310,51 @@ func (r *Repo) ListTrades(ctx context.Context, userID string, instrumentID *uuid
 }
 
 func (r *Repo) CreateTrade(ctx context.Context, userID string, in api.TradeCreate) (api.Trade, error) {
-	if !positive(in.Qty) || !decimal(in.Price) || (in.Side != api.Buy && in.Side != api.Sell) {
-		return api.Trade{}, ErrInvalid
-	}
-	t := api.Trade{AccountId: in.AccountId, InstrumentId: in.InstrumentId, Date: in.Date, Side: in.Side,
-		FeeMinor: derefInt(in.FeeMinor), Note: strings.TrimSpace(deref(in.Note))}
+	var t api.Trade
 	err := r.guarded(ctx, userID, in.InstrumentId, func(tx pgx.Tx) error {
-		// The instrument FK only proves it exists; it also has to be public
-		// or the caller's own manual one.
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM instruments WHERE id = $2 AND (owner_user_id IS NULL OR owner_user_id = $1))`,
-			userID, in.InstrumentId).Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
-			return ErrNotFound
-		}
-		if err := pgErr(tx.QueryRow(ctx, `
-			INSERT INTO trades (user_id, account_id, instrument_id, date, side, qty, price, fee_minor, note)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, qty::text, price::text`,
-			userID, in.AccountId, in.InstrumentId, in.Date.Time, in.Side, in.Qty, in.Price, t.FeeMinor, t.Note).
-			Scan(&t.Id, &t.Qty, &t.Price)); err != nil || in.MoveCash == nil || !*in.MoveCash {
-			return err
-		}
-		id, err := cashLeg(ctx, tx, userID, t.Id, in, t.FeeMinor)
-		t.CashTransactionId = id
+		var err error
+		t, _, err = insertTrade(ctx, tx, userID, in, nil)
 		return err
 	})
 	return t, err
 }
 
-// cashLeg records what a trade did to the account's cash, in the same
-// transaction as the trade. ponytail: same currency only; a USD stock bought
-// from an IDR account needs the user's own transfer until trade-day FX is wanted.
+// insertTrade writes one trade and, with move_cash, its cash leg. With an
+// import key already on the account it writes nothing and returns false.
+func insertTrade(ctx context.Context, tx pgx.Tx, userID string, in api.TradeCreate, importKey *string) (api.Trade, bool, error) {
+	if !positive(in.Qty) || !decimal(in.Price) || (in.Side != api.Buy && in.Side != api.Sell) {
+		return api.Trade{}, false, ErrInvalid
+	}
+	t := api.Trade{AccountId: in.AccountId, InstrumentId: in.InstrumentId, Date: in.Date, Side: in.Side,
+		FeeMinor: derefInt(in.FeeMinor), Note: strings.TrimSpace(deref(in.Note))}
+	// The instrument FK only proves it exists; it also has to be public
+	// or the caller's own manual one.
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM instruments WHERE id = $2 AND (owner_user_id IS NULL OR owner_user_id = $1))`,
+		userID, in.InstrumentId).Scan(&ok); err != nil {
+		return api.Trade{}, false, err
+	}
+	if !ok {
+		return api.Trade{}, false, ErrNotFound
+	}
+	err := tx.QueryRow(ctx, `
+		INSERT INTO trades (user_id, account_id, instrument_id, date, side, qty, price, fee_minor, note, import_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (user_id, account_id, import_key) WHERE import_key IS NOT NULL DO NOTHING
+		RETURNING id, qty::text, price::text`,
+		userID, in.AccountId, in.InstrumentId, in.Date.Time, in.Side, in.Qty, in.Price, t.FeeMinor, t.Note, importKey).
+		Scan(&t.Id, &t.Qty, &t.Price)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return api.Trade{}, false, nil
+	}
+	if err != nil || in.MoveCash == nil || !*in.MoveCash {
+		return t, err == nil, pgErr(err)
+	}
+	id, err := cashLeg(ctx, tx, userID, t.Id, in, t.FeeMinor)
+	t.CashTransactionId = id
+	return t, err == nil, err
+}
+
 func cashLeg(ctx context.Context, tx pgx.Tx, userID string, tradeID uuid.UUID, in api.TradeCreate, fee int64) (*uuid.UUID, error) {
 	var cur, symbol string
 	var same bool

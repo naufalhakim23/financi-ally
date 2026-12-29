@@ -846,6 +846,111 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /accounts/{id}/trades/import/preview:
+    post:
+      operationId: previewTradeImport
+      tags: [holdings]
+      summary: Parse a broker trade CSV into trades to review; nothing is saved
+      description: |
+        Symbols are matched to instruments you already have (public or your
+        own manual ones); an unknown symbol is an error on that row. Rows
+        already imported into this account come back with duplicate=true.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeImportPreviewRequest'
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradeImportPreview'
+        '400':
+          description: not a CSV, over 2,000 rows, a bad mapping, or invalid rows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: account or instrument not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /accounts/{id}/trades/import:
+    post:
+      operationId: commitTradeImport
+      tags: [holdings]
+      summary: Save reviewed trades into one account, skipping ones already imported
+      description: |
+        All trades are saved in one database transaction, each with its cash
+        leg when move_cash is set. A trade whose import_key is already on the
+        account is skipped with its cash leg. If any position would go
+        negative at the end, nothing is saved.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeImportCommit'
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          description: not a CSV, over 2,000 rows, a bad mapping, or invalid rows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: account or instrument not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: a position would go negative
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /instruments:
     get:
       operationId: listInstruments
@@ -1683,6 +1788,132 @@ components:
         skipped:
           type: integer
           description: rows whose import_key was already on the account
+    TradeImportMapping:
+      type: object
+      description: Which CSV column holds what. Columns count from 0.
+      required: [skip_rows, date_col, date_order, symbol_col, side_col, qty_col, price_col, decimal, qty_unit]
+      properties:
+        skip_rows:
+          type: integer
+          minimum: 0
+        date_col:
+          type: integer
+          minimum: 0
+        date_order:
+          type: string
+          enum: [DMY, MDY, YMD]
+        symbol_col:
+          type: integer
+          minimum: 0
+        side_col:
+          type: integer
+          minimum: 0
+          description: B/Buy/Beli or S/Sell/Jual
+        qty_col:
+          type: integer
+          minimum: 0
+        price_col:
+          type: integer
+          minimum: 0
+        fee_col:
+          type: integer
+          minimum: 0
+        decimal:
+          type: string
+          enum: [".", ","]
+          x-enum-varnames: [TradeDecimalDot, TradeDecimalComma]
+        qty_unit:
+          type: string
+          enum: [shares, lots]
+          description: lots are 100 shares (IDX)
+    TradeImportPreviewRequest:
+      type: object
+      required: [csv]
+      properties:
+        csv:
+          type: string
+          maxLength: 1048576
+        mapping:
+          $ref: '#/components/schemas/TradeImportMapping'
+    TradeImportPreview:
+      type: object
+      required: [mapping, header, rows]
+      properties:
+        mapping:
+          $ref: '#/components/schemas/TradeImportMapping'
+        header:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/TradeImportRow'
+    TradeImportRow:
+      type: object
+      required: [line, symbol, duplicate]
+      properties:
+        line:
+          type: integer
+        date:
+          type: string
+          format: date
+        symbol:
+          type: string
+        instrument_id:
+          type: string
+          format: uuid
+        side:
+          $ref: '#/components/schemas/TradeSide'
+        qty:
+          $ref: '#/components/schemas/Decimal'
+        price:
+          $ref: '#/components/schemas/Decimal'
+        fee_minor:
+          type: integer
+          format: int64
+        import_key:
+          type: string
+        duplicate:
+          type: boolean
+        error:
+          type: string
+    TradeImportCommit:
+      type: object
+      required: [rows]
+      properties:
+        move_cash:
+          type: boolean
+          description: also record each trade's cash leg in the account
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/TradeImportCommitRow'
+    TradeImportCommitRow:
+      type: object
+      required: [instrument_id, date, side, qty, price]
+      properties:
+        instrument_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        side:
+          $ref: '#/components/schemas/TradeSide'
+        qty:
+          $ref: '#/components/schemas/Decimal'
+        price:
+          $ref: '#/components/schemas/Decimal'
+        fee_minor:
+          type: integer
+          format: int64
+          minimum: 0
+        import_key:
+          type: string
+          maxLength: 128
     TransferCreate:
       type: object
       required: [from_account_id, to_account_id, date, amount_minor]

@@ -1,9 +1,9 @@
-import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, Scale, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { Amount } from "@/components/money";
-import { AccountDialog, TransactionDialog } from "@/components/money-forms";
+import { AccountDialog, BalanceDialog, TransactionDialog } from "@/components/money-forms";
 import { Empty, Page } from "@/components/page";
 import { ErrorState, LoadingRows } from "@/components/states";
 import { TransactionList } from "@/components/transaction-list";
@@ -17,6 +17,7 @@ export function AccountsRoute() {
   const [params, setParams] = useSearchParams();
   const [newAccount, setNewAccount] = useState(false);
   const [newTx, setNewTx] = useState(false);
+  const [reconcile, setReconcile] = useState(false);
   useNewShortcut(() => setNewTx(true));
 
   const update = useMoneyMutation(({ id, archived }: { id: string; archived: boolean }) =>
@@ -43,6 +44,7 @@ export function AccountsRoute() {
     <Page title="Accounts" actions={actions}>
       <AccountDialog open={newAccount} onOpenChange={setNewAccount} onCreated={(a) => select(a.id)} />
       {selected ? <TransactionDialog key={selected.id} open={newTx} onOpenChange={setNewTx} accountId={selected.id} /> : null}
+      {selected ? <BalanceDialog key={`b-${selected.id}`} open={reconcile} onOpenChange={setReconcile} account={selected} /> : null}
 
       {accounts.isPending ? (
         <LoadingRows />
@@ -86,6 +88,9 @@ export function AccountsRoute() {
                   <h2 className="text-body-lg text-ink truncate font-semibold">{selected.name}</h2>
                   <Amount currency={selected.currency} minor={selected.balance_minor} size="lg" />
                 </div>
+                <Button size="sm" variant="outline" onClick={() => setReconcile(true)} title="Type the balance your bank app shows">
+                  <Scale /> Update balance
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon-sm"

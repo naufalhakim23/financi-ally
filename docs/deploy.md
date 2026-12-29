@@ -59,8 +59,9 @@ openssl rand -hex 32   # JWT_SECRET
 
 The API applies migrations on boot and refuses to start if it cannot
 (`cmd/server/main.go`), so a container that comes up is a container at schema
-parity. Two other production guards fail the boot deliberately: a `JWT_SECRET`
-still on the dev default, and no `RESEND_API_KEY` without `MAIL_MOCK=true`.
+parity. Three other production guards fail the boot deliberately: a `JWT_SECRET`
+still on the dev default, no `RESEND_API_KEY` without `MAIL_MOCK=true`, and no
+`ANTHROPIC_API_KEY` without `SCAN_MOCK=true`.
 
 Check it:
 

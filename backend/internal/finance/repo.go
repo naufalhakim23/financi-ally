@@ -289,8 +289,13 @@ func (r *Repo) PreviewImport(ctx context.Context, userID string, accountID uuid.
 	if err != nil {
 		return api.ImportPreview{}, err
 	}
+	return p, r.FlagImported(ctx, userID, accountID, p.Rows)
+}
+
+// FlagImported marks rows whose import_key is already on the account.
+func (r *Repo) FlagImported(ctx context.Context, userID string, accountID uuid.UUID, in []api.ImportRow) error {
 	keys := []string{}
-	for _, row := range p.Rows {
+	for _, row := range in {
 		if row.ImportKey != nil {
 			keys = append(keys, *row.ImportKey)
 		}
@@ -298,20 +303,20 @@ func (r *Repo) PreviewImport(ctx context.Context, userID string, accountID uuid.
 	rows, err := r.db.Query(ctx, `SELECT import_key FROM transactions
 		WHERE user_id = $1 AND account_id = $2 AND import_key = ANY($3)`, userID, accountID, keys)
 	if err != nil {
-		return api.ImportPreview{}, fmt.Errorf("find imported: %w", err)
+		return fmt.Errorf("find imported: %w", err)
 	}
 	have, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return api.ImportPreview{}, fmt.Errorf("find imported: %w", err)
+		return fmt.Errorf("find imported: %w", err)
 	}
 	seen := make(map[string]bool, len(have))
 	for _, k := range have {
 		seen[k] = true
 	}
-	for i, row := range p.Rows {
-		p.Rows[i].Duplicate = row.ImportKey != nil && seen[*row.ImportKey]
+	for i, row := range in {
+		in[i].Duplicate = row.ImportKey != nil && seen[*row.ImportKey]
 	}
-	return p, nil
+	return nil
 }
 
 // CommitImport saves reviewed rows in one transaction. A row whose

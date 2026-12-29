@@ -11,12 +11,28 @@ import { errorMessage, useCategories, useMoneyMutation } from "@/lib/money";
 import { setPref, usePrefs } from "@/lib/prefs";
 
 const MAX_BYTES = 1 << 20;
+// The longest side Claude reads at full detail; bigger only costs more.
+const MAX_SIDE = 1568;
+
+/** Downscaled JPEG, base64 without the data: prefix. */
+async function pictureBase64(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+
+/** A CSV preview, or picture drafts (no mapping to fix). */
+type Review = { mapping?: ImportMapping; header?: string[]; rows: ImportPreview["rows"] };
 const rowsLabel = (n: number) => `${n} ${n === 1 ? "row" : "rows"}`;
 
 type Col = "amount_col" | "sign_col" | "debit_col" | "credit_col";
 
 /**
- * Bank CSV → preview → commit. The server parses and flags duplicates; this
+ * Bank CSV or a picture → preview → commit. The server parses and flags duplicates; this
  * dialog only lets the user fix the column mapping, untick rows and set
  * categories. Nothing is saved until "Import".
  */
@@ -24,23 +40,27 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
   const { importMappings } = usePrefs();
   const { data: categories = [] } = useCategories();
   const [csv, setCsv] = useState("");
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [preview, setPreview] = useState<Review | null>(null);
   const [skip, setSkip] = useState<Set<number>>(new Set());
   const [cats, setCats] = useState<Record<number, string>>({});
   const [bulk, setBulk] = useState("");
 
-  const parse = useMutation({
-    mutationFn: authedApi.previewImport,
-    onSuccess: (p) => {
-      setPreview(p);
-      // Duplicates and broken rows start unticked; everything else is in.
-      setSkip(new Set(p.rows.filter((r) => r.duplicate || r.error).map((r) => r.line)));
-    },
-    onError: (e) => toast.error(errorMessage(e)),
+  const review = (p: Review) => {
+    setPreview(p);
+    // Duplicates and broken rows start unticked; everything else is in.
+    setSkip(new Set(p.rows.filter((r) => r.duplicate || r.error).map((r) => r.line)));
+    // A picture's suggested categories start filled in.
+    setCats(Object.fromEntries(p.rows.filter((r) => r.category_id).map((r) => [r.line, r.category_id!])));
+  };
+  const parse = useMutation({ mutationFn: authedApi.previewImport, onSuccess: review, onError: (e) => toast.error(errorMessage(e)) });
+  const scan = useMutation({
+    mutationFn: async (file: File) => authedApi.scanPicture({ id: account.id, image: await pictureBase64(file) }),
+    onSuccess: review,
+    onError: (e) => toast.error(e instanceof DOMException ? "Can't open that picture. Try a JPEG or PNG." : errorMessage(e)),
   });
   const commit = useMoneyMutation(authedApi.commitImport, {
     onSuccess: (res) => {
-      if (preview) setPref("importMappings", { ...importMappings, [account.id]: preview.mapping });
+      if (preview?.mapping) setPref("importMappings", { ...importMappings, [account.id]: preview.mapping });
       toast.success(`Imported ${rowsLabel(res.created)}${res.skipped ? `, ${res.skipped} already there` : ""}`);
       close(false);
     },
@@ -57,7 +77,7 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
   };
 
   const remap = (patch: Partial<ImportMapping>) => {
-    if (preview) parse.mutate({ id: account.id, csv, mapping: { ...preview.mapping, ...patch } });
+    if (preview?.mapping) parse.mutate({ id: account.id, csv, mapping: { ...preview.mapping, ...patch } });
   };
 
   const rows = preview?.rows ?? [];
@@ -94,7 +114,7 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="bg-surface sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle className="text-headline">Import CSV into {account.name}</DialogTitle>
+          <DialogTitle className="text-headline">Import into {account.name}</DialogTitle>
         </DialogHeader>
         {!preview ? (
           <div className="space-y-2">
@@ -118,54 +138,73 @@ export function ImportDialog({ open, onOpenChange, account }: { open: boolean; o
             <p className="text-caption text-dim">
               Export from internet banking. Columns are guessed and you can fix them before anything is saved.
             </p>
+            <label className="text-label text-ink block pt-2" htmlFor="scan-file">
+              Or a picture: a receipt or a transfer screenshot
+            </label>
+            <input
+              id="scan-file"
+              type="file"
+              accept="image/*"
+              className="text-sm"
+              disabled={scan.isPending}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) scan.mutate(file);
+              }}
+            />
+            <p className="text-caption text-dim">
+              {scan.isPending ? "Reading the picture…" : "It's read into rows to check here; the picture isn't kept."}
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <SelectField label="Header is line" value={m!.skip_rows} onChange={(e) => remap({ skip_rows: Number(e.target.value) })}>
-                <option value={0}>No header</option>
-                {Array.from({ length: 15 }, (_, i) => (
-                  <option key={i} value={i + 1}>
-                    {i + 1}
-                  </option>
-                ))}
-              </SelectField>
-              {colSelect("Date", "date_col")}
-              <SelectField
-                label="Date order"
-                value={m!.date_order}
-                onChange={(e) => remap({ date_order: e.target.value as ImportMapping["date_order"] })}
-              >
-                <option value="DMY">Day/Month/Year</option>
-                <option value="MDY">Month/Day/Year</option>
-                <option value="YMD">Year-Month-Day</option>
-              </SelectField>
-              {colSelect("Description", "description_col")}
-              <SelectField
-                label="Amounts in"
-                value={split ? "split" : "one"}
-                onChange={(e) =>
-                  remap(
-                    e.target.value === "split"
-                      ? { amount_col: undefined, sign_col: undefined, debit_col: m!.debit_col ?? 0, credit_col: m!.credit_col ?? 0 }
-                      : { amount_col: m!.amount_col ?? 0, debit_col: undefined, credit_col: undefined },
-                  )
-                }
-              >
-                <option value="one">One column</option>
-                <option value="split">Debit and credit</option>
-              </SelectField>
-              {split ? colSelect("Debit (out)", "debit_col") : colSelect("Amount", "amount_col")}
-              {split ? colSelect("Credit (in)", "credit_col") : colSelect("DB/CR column", "sign_col", true)}
-              <SelectField
-                label="Number format"
-                value={m!.decimal}
-                onChange={(e) => remap({ decimal: e.target.value as ImportMapping["decimal"] })}
-              >
-                <option value=",">1.250.000,00</option>
-                <option value=".">1,250,000.00</option>
-              </SelectField>
-            </div>
+            {m ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <SelectField label="Header is line" value={m!.skip_rows} onChange={(e) => remap({ skip_rows: Number(e.target.value) })}>
+                  <option value={0}>No header</option>
+                  {Array.from({ length: 15 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </SelectField>
+                {colSelect("Date", "date_col")}
+                <SelectField
+                  label="Date order"
+                  value={m!.date_order}
+                  onChange={(e) => remap({ date_order: e.target.value as ImportMapping["date_order"] })}
+                >
+                  <option value="DMY">Day/Month/Year</option>
+                  <option value="MDY">Month/Day/Year</option>
+                  <option value="YMD">Year-Month-Day</option>
+                </SelectField>
+                {colSelect("Description", "description_col")}
+                <SelectField
+                  label="Amounts in"
+                  value={split ? "split" : "one"}
+                  onChange={(e) =>
+                    remap(
+                      e.target.value === "split"
+                        ? { amount_col: undefined, sign_col: undefined, debit_col: m!.debit_col ?? 0, credit_col: m!.credit_col ?? 0 }
+                        : { amount_col: m!.amount_col ?? 0, debit_col: undefined, credit_col: undefined },
+                    )
+                  }
+                >
+                  <option value="one">One column</option>
+                  <option value="split">Debit and credit</option>
+                </SelectField>
+                {split ? colSelect("Debit (out)", "debit_col") : colSelect("Amount", "amount_col")}
+                {split ? colSelect("Credit (in)", "credit_col") : colSelect("DB/CR column", "sign_col", true)}
+                <SelectField
+                  label="Number format"
+                  value={m!.decimal}
+                  onChange={(e) => remap({ decimal: e.target.value as ImportMapping["decimal"] })}
+                >
+                  <option value=",">1.250.000,00</option>
+                  <option value=".">1,250,000.00</option>
+                </SelectField>
+              </div>
+            ) : null}
 
             <div className="flex items-end gap-2">
               <div className="w-56">

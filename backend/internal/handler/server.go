@@ -16,6 +16,7 @@ import (
 	"github.com/naufalhakim23/financi-ally/backend/internal/finance"
 	"github.com/naufalhakim23/financi-ally/backend/internal/fx"
 	"github.com/naufalhakim23/financi-ally/backend/internal/holdings"
+	"github.com/naufalhakim23/financi-ally/backend/internal/scan"
 )
 
 // ServerImpl implements api.StrictServerInterface.
@@ -26,6 +27,9 @@ type ServerImpl struct {
 	oauth *auth.OAuth
 	fin   *finance.Repo
 	hold  *holdings.Repo
+	scan  scan.Extractor
+	// scans per user per UTC day; 0 is no limit
+	scanLimit int
 
 	// Manual refreshes hit free upstreams (Frankfurter, Yahoo, CoinGecko) on
 	// behalf of every user, so they share one per-server cooldown; the hourly
@@ -34,8 +38,8 @@ type ServerImpl struct {
 }
 
 // NewServerImpl wires the handler with its dependencies.
-func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service, oauth *auth.OAuth) *ServerImpl {
-	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, oauth: oauth, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources()),
+func NewServerImpl(pool *db.Pool, svc *auth.Service, fxSvc *fx.Service, oauth *auth.OAuth, sc scan.Extractor, scanLimit int) *ServerImpl {
+	return &ServerImpl{db: pool, svc: svc, fxSvc: fxSvc, oauth: oauth, scan: sc, scanLimit: scanLimit, fin: finance.NewRepo(pool.Pool), hold: holdings.NewRepo(pool.Pool, holdings.NewSources()),
 		fxCooldown: cooldown{every: 5 * time.Minute}, priceCooldown: cooldown{every: 5 * time.Minute}}
 }
 

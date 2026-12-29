@@ -96,8 +96,8 @@ export function AccountsRoute() {
                   <h2 className="text-body-lg text-ink truncate font-semibold">{selected.name}</h2>
                   <Amount currency={selected.currency} minor={selected.balance_minor} size="lg" />
                 </div>
-                <Button size="sm" variant="outline" onClick={() => setImporting(true)} title="Import a bank statement CSV">
-                  <FileUp /> Import CSV
+                <Button size="sm" variant="outline" onClick={() => setImporting(true)} title="Import a bank statement CSV or a receipt picture">
+                  <FileUp /> Import
                 </Button>
                 {["brokerage", "crypto_wallet"].includes(selected.kind) ? (
                   <Button size="sm" variant="outline" onClick={() => setImportingTrades(true)} title="Import a broker trade history CSV">

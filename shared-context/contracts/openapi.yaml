@@ -747,6 +747,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /accounts/{id}/scan:
+    post:
+      operationId: scanPicture
+      tags: [money]
+      summary: Read a receipt or transfer screenshot into draft rows; nothing is saved
+      description: |
+        A vision model (Claude Haiku 4.5) reads the picture into draft rows
+        shaped like an import preview, which the user reviews and saves with
+        POST /accounts/{id}/import. With no ANTHROPIC_API_KEY a stand-in
+        returns one fixed draft. Each call counts against a per-user daily
+        limit, claimed before the model is called. The picture is not kept.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScanRequest'
+      responses:
+        '200':
+          description: draft rows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResult'
+        '400':
+          description: not a JPEG, PNG or WebP, or over 2 MB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: account not found, or not yours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: no transaction could be read from the picture
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: daily scan limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /accounts/{id}/import/preview:
     post:
       operationId: previewImport
@@ -1743,12 +1806,32 @@ components:
           type: string
         import_key:
           type: string
+        category_id:
+          type: string
+          format: uuid
+          description: suggested category (picture parsing only)
         duplicate:
           type: boolean
           description: already imported into this account
         error:
           type: string
           description: why this row can't be imported; it has no date or amount then
+    ScanRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+          format: byte
+          description: base64 JPEG, PNG or WebP, at most 2 MB decoded
+    ScanResult:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
     ImportCommit:
       type: object
       required: [rows]

@@ -421,6 +421,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{id}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a receipt or transfer screenshot into draft rows; nothing is saved
+         * @description A vision model (Claude Haiku 4.5) reads the picture into draft rows
+         *     shaped like an import preview, which the user reviews and saves with
+         *     POST /accounts/{id}/import. With no ANTHROPIC_API_KEY a stand-in
+         *     returns one fixed draft. Each call counts against a per-user daily
+         *     limit, claimed before the model is called. The picture is not kept.
+         */
+        post: operations["scanPicture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{id}/import/preview": {
         parameters: {
             query?: never;
@@ -929,10 +953,25 @@ export interface components {
             amount_minor?: number;
             description: string;
             import_key?: string;
+            /**
+             * Format: uuid
+             * @description suggested category (picture parsing only)
+             */
+            category_id?: string;
             /** @description already imported into this account */
             duplicate: boolean;
             /** @description why this row can't be imported; it has no date or amount then */
             error?: string;
+        };
+        ScanRequest: {
+            /**
+             * Format: byte
+             * @description base64 JPEG, PNG or WebP, at most 2 MB decoded
+             */
+            image: string;
+        };
+        ScanResult: {
+            rows: components["schemas"]["ImportRow"][];
         };
         ImportCommit: {
             rows: components["schemas"]["ImportCommitRow"][];
@@ -2202,6 +2241,77 @@ export interface operations {
             };
             /** @description missing or invalid token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    scanPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanRequest"];
+            };
+        };
+        responses: {
+            /** @description draft rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResult"];
+                };
+            };
+            /** @description not a JPEG, PNG or WebP, or over 2 MB */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description account not found, or not yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description no transaction could be read from the picture */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description daily scan limit reached */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
